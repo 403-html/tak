@@ -47,4 +47,30 @@ restore exactly. The 64-position chain saves 3,091 bytes across
 the enwik9 windows. All 20 window trials restore exactly and the
 0.25% window gate passes.
 
+## 4. Follow-up trial protocol
+
+Test the interaction of the 64-position chain with each of the
+three existing row strides. A deeper chain may find longer matches
+after row prediction changes the byte distribution.
+
+Run the three new trials on each Calgary and independent Canterbury
+file. Require the same input digests and exact restoration. Compare
+against the frozen section 3 results and retain prior choices on ties.
+Keep the new trials in the general selection only if they save at
+least 0.10% on Calgary, save bytes in independent Canterbury, and
+keep peak RSS below 1 GiB. If these gates pass, screen the row
+predictor on the fixed enwik9 windows using the section 2 gate.
+
+As a separate transfer check, test the two libtiff rasters prepared
+for RFC 0039. Measure the combined selection with and without row
+prediction, then add the new deep-chain row trials. Use the original
+fixed strides. Compare complete artifacts and restore every trial.
+
+## 5. Follow-up result
+
+Pairing the deeper chain with row prediction saves four bytes
+on Calgary pic and zero bytes on independent Canterbury. Both
+corpus gates fail. Neither held-out raster selects a row predictor.
+Keep the section 3 selection. All follow-up trials restore exactly.
+
 [Experiment report](../../research/experiments/2026-11-29-combined-tk32-selection.md)

@@ -45,6 +45,31 @@ passes the 0.25% window gate for a full-file trial. The retained
 full-file result is 240,235,687 bytes, 24,561,491 above xz -9
 and 43,235,687 above nominal M2.
 
+## Follow-up on deep chains within rows
+
+| Corpus and profile | Complete bytes | Search s | Search MB/s | Peak encoder KiB | Selected decode s | Decode MB/s | Peak decoder KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Calgary with deep-row trials | 888,442 | 119.712 | 0.027 | 156,600 | 2.772 | 1.173 | 48,680 |
+| Canterbury with deep-row trials | 559,757 | 77.788 | 0.030 | 171,748 | 1.623 | 1.415 | 38,552 |
+| Fax rasters, no row prediction | 76,002 | 5.773 | 0.082 | 111,844 | 0.262 | 1.802 | 39,560 |
+| Fax rasters, original row trials | 76,002 | 10.555 | 0.045 | 117,668 | 0.262 | 1.802 | 39,560 |
+| Fax rasters, all row trials | 76,002 | 14.384 | 0.033 | 117,676 | 0.262 | 1.802 | 39,560 |
+| Fax rasters, xz -9 independent files | 67,100 | 0.255 | 1.854 | 44,544 | 0.008 | 55.829 | 9,088 |
+
+The three new trials per file save four bytes on Calgary pic at
+stride 216 (0.00045% over the Calgary selection). Independent
+Canterbury saves zero. The extended Calgary screen is 2,582 bytes
+above xz -9, and the retained selection is 2,586 bytes above xz -9.
+The size gates fail and the deeper search inside row prediction is
+rejected. The original row predictor's Calgary gain also fails to
+transfer to the two held-out rasters. Both select width zero.
+TAK is 8,902 bytes above xz -9 on those rasters.
+
+All 118 additional TAK trials and both xz artifacts restore
+exactly. The combined timing rows sum the frozen control trials
+and the new trial times. The new trials overlapped the full
+enwik9 encode.
+
 ## Reproduction
 
 Use Calgary's 18 files and Canterbury's 10 independent files. Verify
@@ -57,6 +82,19 @@ cargo build --release -p tak-tensor --bin tak-lz-stream
 LC_ALL=C python3 benchmarks/runners/tk32_selection.py target/release/tak-lz-stream CALGARY --literal-runs --row-prediction --deep-chain
 LC_ALL=C python3 benchmarks/runners/tk32_selection.py target/release/tak-lz-stream CANTERBURY_INDEPENDENT --literal-runs --row-prediction --deep-chain
 LC_ALL=C python3 benchmarks/runners/tk32_selection.py target/release/tak-lz-stream ENWIK9_WINDOWS --literal-runs --identity-only --deep-chain
+```
+
+For the follow-up, run the original combined flags on the two
+packed rasters prepared as in [RFC 0039's experiment](2026-11-25-row-xor.md).
+Filter out strides 216, 256, and 304 to form the no-row control.
+On each dataset, run the three new arms separately and append
+their measurements before selecting. The `selected` column in each
+file marks the local winner among its own trials.
+
+```console
+LC_ALL=C python3 benchmarks/runners/tk32_selection.py target/release/tak-lz-stream DATASET --row-only encode-variable-order-deep-chain
+xz -9 --threads=1 --stdout -- INPUT > ARTIFACT
+xz --decompress --stdout -- ARTIFACT | cmp INPUT -
 ```
 
 Encoder source is `2c49adc8a488cb7adea68ebcc40bd8afa725d1a5`.
@@ -75,3 +113,9 @@ one run per trial and are screening data.
 - [Calgary trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-calgary.tsv)
 - [Canterbury trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-canterbury.tsv)
 - [enwik9 window trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-enwik9-samples.tsv)
+
+- [Additional Calgary row trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-deep-row-calgary.tsv)
+- [Additional Canterbury row trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-deep-row-canterbury.tsv)
+- [Fax rasters, original trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-fax.tsv)
+- [Fax rasters, additional row trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-deep-row-fax.tsv)
+- [Fax rasters, xz trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-fax-xz.tsv)
