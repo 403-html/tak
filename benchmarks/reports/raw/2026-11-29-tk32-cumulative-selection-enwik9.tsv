@@ -1,0 +1,2 @@
+dataset	encoder	input_bytes	artifact_bytes	input_sha256	artifact_sha256	encode_seconds	encode_rss_kib	decode_compare_seconds	decode_compare_rss_kib	exact_cmp
+enwik9	encode-variable-order-match-chain	1000000000	240235687	159b85351e5f76e60cbe32e04c677847a9ecba3adc79addab6f4c6c7aa3744bc	9e2e86a2c9baed740bf1de3d68309c13e02077b858b16cbec35fa3770a1dd104	1269.996896551	261816	338.269417088	113864	true
