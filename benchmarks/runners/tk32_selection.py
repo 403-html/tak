@@ -74,10 +74,13 @@ def main():
     parser.add_argument("--literal-runs", action="store_true")
     parser.add_argument("--identity-only", action="store_true")
     parser.add_argument("--row-prediction", action="store_true")
+    parser.add_argument("--deep-chain", action="store_true")
     args = parser.parse_args()
     if args.identity_only and args.row_prediction:
         parser.error("--row-prediction requires transform trials")
-    encoders = ENCODERS if args.literal_runs else ENCODERS[:2]
+    encoders = ENCODERS[:4] if args.literal_runs else ENCODERS[:2]
+    if args.deep_chain:
+        encoders += (ENCODERS[4],)
     widths = (0,) if args.identity_only else WIDTHS
     print(HEADER, flush=True)
     for source in sorted(args.dataset.iterdir()):
