@@ -15,17 +15,18 @@ TAK beats gzip -9 on Calgary and enwik9 and beats Zstandard-19 on Calgary.
 | Compressor | Compressed bytes |
 |---|---:|
 | xz -9 | 885,860 |
-| **TAK (TK32 with optional byte shuffle, RFC 0038 screen)** | **893,989** |
+| **TAK (TK32 with parser and byte-shuffle selection, RFC 0050 screen)** | **890,567** |
+| TAK (TK32 with optional byte shuffle, RFC 0038 screen) | 893,989 |
 | TAK (TK32, RFC 0034 parser) | 906,449 |
 | Zstandard -19 | 921,073 |
 | gzip -9 | 1,059,335 |
 
-RFC 0038 saves 12,460 bytes on geo and leaves Calgary 8,129 bytes above
-xz. It restored every trial exactly. The single-run screen spent 32.39 s
-trying all widths, or 0.10 MB/s over the original inputs, with
-122,748 KiB peak encoder RSS. The selected artifacts decoded at 0.97 MB/s
-with 48,544 KiB peak RSS.
-[Byte shuffle screen](research/experiments/2026-11-25-byte-shuffle.md)
+RFC 0050 saves 3,422 bytes over RFC 0038 and leaves Calgary 4,707 bytes
+above xz. Every trial restored exactly. The single-run search encoded at
+0.074 MB/s with 126,316 KiB peak RSS. The selected streams decoded at
+1.166 MB/s with 48,672 KiB peak RSS.
+[Benchmark results](research/experiments/2026-11-29-cumulative-tk32-selection.md)
+
 
 ### enwik9 (1 GB)
 

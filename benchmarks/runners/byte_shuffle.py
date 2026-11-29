@@ -14,6 +14,12 @@ from lag_xor import LIMIT, bounded_read, measure, transform as lag_xor
 
 
 WIDTHS = (0, 2, 4, 8)
+ENCODERS = (
+    "encode-variable-order-repriced",
+    "encode-variable-order-match-chain",
+    "encode-variable-order-literal-run",
+    "encode-variable-order-exact-runs",
+)
 ROW_STRIDES = (216, 256, 304)
 DELTA_PARAMETER_OFFSET = 100
 DELTA_WIDTHS = tuple(DELTA_PARAMETER_OFFSET + width for width in WIDTHS[1:])
@@ -106,11 +112,11 @@ def transform_file(source, output, parameter, *, inverse=False, expected_crc=Non
     return crc
 
 
-def encode(codec, source, output, parameter):
+def encode(codec, source, output, parameter, *, encoder=ENCODERS[0]):
     if source.stat().st_size > FILE_INPUT_LIMIT:
         raise ValueError("input exceeds the transform file limit")
     if parameter == 0:
-        subprocess.run([codec, "encode-variable-order-repriced", source, output], check=True)
+        subprocess.run([codec, encoder, source, output], check=True)
         return
     with TemporaryDirectory() as directory:
         shuffled = Path(directory) / "shuffled"
@@ -124,7 +130,7 @@ def encode(codec, source, output, parameter):
             header, magic, field = HEADER, BIT_PLANE_MAGIC, parameter
         else:
             header, magic, field = HEADER, MAGIC, parameter
-        subprocess.run([codec, "encode-variable-order-repriced", shuffled, inner], check=True)
+        subprocess.run([codec, encoder, shuffled, inner], check=True)
         if inner.stat().st_size > FILE_ARTIFACT_LIMIT - header.size:
             raise ValueError("artifact exceeds the transform file limit")
         with inner.open("rb") as payload, output.open("xb") as artifact:
@@ -217,6 +223,8 @@ def main():
         else:
             command.add_argument("output", type=Path)
             command.add_argument("parameter", type=int)
+            if name == "encode":
+                command.add_argument("--encoder", choices=ENCODERS, default=ENCODERS[0])
     args = parser.parse_args()
     if args.operation == "screen":
         parameters = WIDTHS
@@ -228,7 +236,7 @@ def main():
             parameters += (BIT_PLANE_PARAMETER,)
         screen(args.codec, args.source, parameters)
     elif args.operation == "encode" and args.parameter in WIDTHS + ROW_STRIDES + DELTA_WIDTHS + (BIT_PLANE_PARAMETER,):
-        encode(args.codec, args.source, args.output, args.parameter)
+        encode(args.codec, args.source, args.output, args.parameter, encoder=args.encoder)
     elif args.operation == "decode" and 0 <= args.parameter <= FILE_INPUT_LIMIT:
         decode(args.codec, args.source, args.output, args.parameter)
     else:
