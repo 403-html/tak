@@ -1,6 +1,6 @@
 # RFC 0050: Evaluate cumulative TK32 encoder selection
 
-- Status: Stage 1 measured
+- Status: Both corpus stages verified
 - Date: 2026-11-29
 - Scope: Research encoder selection
 - Format change: None
@@ -45,7 +45,10 @@ independent-file xz -9 accounting. The result of stage 2 is measured
 even if stage 1 falls below its target.
 
 For long inputs, use the four fixed 1 MiB enwik9 samples from RFC 0038
-as a screen for the encoder choice. A follow-up full run requires
+to compare all four encoders at width 0. RFC 0038 already found
+that the shuffled widths lose on these samples. Choose one encoder
+by the sum of its four complete sample sizes, with the same tie
+order as the corpus trials. A follow-up full run requires
 at least 0.25% aggregate sample savings relative to the ordinary
 unwrapped RFC 0034 profile. Keep the original selected profile if
 that threshold fails. Measure only complete artifacts and verify
@@ -57,3 +60,15 @@ The match chain reduces the byte-shuffle selection to 890,575 bytes
 on Calgary and 578,735 on independent Canterbury. Every trial
 restores exactly. The raw rows and methodology are in the
 [experiment report](../../research/experiments/2026-11-29-cumulative-tk32-selection.md).
+
+
+## 5. Stage 2 and enwik9 sample screen
+
+The cumulative selection is 890,567 bytes on Calgary and 559,926
+on independent Canterbury. It saves 3,422 and 24,522 bytes over
+RFC 0038. All 202 trials restore exactly. Both corpora pass.
+
+The enwik9 samples choose the RFC 0046 parser at width zero. Its
+complete streams total 997,063 bytes, 11,743 below the RFC 0034
+control. All 16 sample trials restore exactly. The sample gate
+passes for a complete enwik9 trial.

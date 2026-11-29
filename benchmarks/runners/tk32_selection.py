@@ -30,7 +30,7 @@ def timed(directory, *args):
     return timing.read_text(encoding="ascii").strip().split("\t")
 
 
-def screen_file(codec, source):
+def screen_file(codec, source, encoders, widths):
     original = bounded_read(source, LIMIT)
     digest = sha256(original).hexdigest()
     rows = []
@@ -52,10 +52,10 @@ def screen_file(codec, source):
             artifact.unlink()
             restored.unlink()
 
-        for width in WIDTHS:
+        for width in widths:
             trial(ENCODERS[0], width)
         width = min(rows, key=lambda row: row[5])[4]
-        for encoder in ENCODERS[1:]:
+        for encoder in encoders[1:]:
             for candidate_width in (0, width) if width else (0,):
                 trial(encoder, candidate_width)
     selected = min(range(len(rows)), key=lambda index: rows[index][5])
@@ -67,10 +67,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("codec", type=Path)
     parser.add_argument("dataset", type=Path)
+    parser.add_argument("--literal-runs", action="store_true")
+    parser.add_argument("--identity-only", action="store_true")
     args = parser.parse_args()
+    encoders = ENCODERS if args.literal_runs else ENCODERS[:2]
+    widths = (0,) if args.identity_only else WIDTHS
     print(HEADER, flush=True)
     for source in sorted(args.dataset.iterdir()):
-        screen_file(args.codec, source)
+        screen_file(args.codec, source, encoders, widths)
 
 
 if __name__ == "__main__":

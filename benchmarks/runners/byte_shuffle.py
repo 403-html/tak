@@ -17,6 +17,8 @@ WIDTHS = (0, 2, 4, 8)
 ENCODERS = (
     "encode-variable-order-repriced",
     "encode-variable-order-match-chain",
+    "encode-variable-order-literal-run",
+    "encode-variable-order-exact-runs",
 )
 ROW_STRIDES = (216, 256, 304)
 DELTA_PARAMETER_OFFSET = 100
