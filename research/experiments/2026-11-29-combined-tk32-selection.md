@@ -41,9 +41,24 @@ time, while selected-stream decode time is similar in this screen.
 The 64-position chain saves 3,091 bytes (0.310%) against the
 16-position chain across the four windows. All 20 trials restore
 exactly and the prior artifact digests match. The 64-position chain
-passes the 0.25% window gate for a full-file trial. The retained
-full-file result is 240,235,687 bytes, 24,561,491 above xz -9
-and 43,235,687 above nominal M2.
+passes the 0.25% window gate for a full-file trial.
+
+## Full enwik9 result
+
+| Profile | Complete bytes | Encode s | Encode MB/s | Peak encoder KiB | Decode and compare s | Decode and compare MB/s | Peak decoder and compare KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 16-position chain (RFC 0050) | 240,235,687 | 1,269.997 | 0.787 | 261,816 | 338.269 | 2.956 | 113,864 |
+| 64-position chain | 239,462,967 | 1,667.062 | 0.600 | 261,956 | 356.339 | 2.806 | 114,076 |
+
+The 64-position chain saves 772,720 bytes (0.322%) on the full stream.
+The streaming decoder and byte comparison processed all 1,000,000,000
+bytes and both exited successfully. The 64-position chain is retained
+for enwik9. It is 23,788,771 bytes above xz -9 and 4,134,028 above
+Zstandard -19. It is 42,462,967 bytes above the nominal 197 MB M2
+ceiling and 129,462,967 bytes above the 110 MB end of the M4 target.
+These times are single-run measurements. The follow-up trials
+and workspace checks overlapped part of the encode. Use these
+timings as screening data.
 
 ## Follow-up on deep chains within rows
 
@@ -97,6 +112,16 @@ xz -9 --threads=1 --stdout -- INPUT > ARTIFACT
 xz --decompress --stdout -- ARTIFACT | cmp INPUT -
 ```
 
+For the full enwik9 trial, use the same release binary and time both
+commands with `benchmarks/runners/measure.py`. The decode time
+includes the comparison. Require success from both commands in the
+pipeline before accepting the reconstructed bytes.
+
+```console
+target/release/tak-lz-stream encode-variable-order-deep-chain enwik9 enwik9.tk32
+bash -o pipefail -c 'target/release/tak-lz-stream decode-variable-order enwik9.tk32 - --max-output 1000000000 | cmp enwik9 -'
+```
+
 Encoder source is `2c49adc8a488cb7adea68ebcc40bd8afa725d1a5`.
 Linux 6.18.57, Intel Xeon Platinum 8573C, x86-64, three visible
 logical CPUs, 10,207,480 KiB visible RAM, an 8 GiB cgroup limit, and a two-CPU quota.
@@ -119,3 +144,4 @@ one run per trial and are screening data.
 - [Fax rasters, original trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-fax.tsv)
 - [Fax rasters, additional row trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-deep-row-fax.tsv)
 - [Fax rasters, xz trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-fax-xz.tsv)
+- [Full enwik9 trials](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-enwik9.tsv)
