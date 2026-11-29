@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use super::variable_order::IntegerVariableOrder;
@@ -21,6 +22,7 @@ pub(super) enum ParseProfile {
     Repriced,
     BucketEdges,
     LiteralRunPrices,
+    ExactLiteralRuns,
     LongPrefix,
     ShiftedAnchor,
     CombinedMatchSearch,
@@ -975,6 +977,9 @@ enum Step {
     Literal {
         from_literal: bool,
     },
+    LiteralRun {
+        from: u32,
+    },
     Match {
         from: u32,
         from_literal: bool,
@@ -1005,6 +1010,10 @@ fn solve_segment(
 ) {
     let count = candidates.len();
     if count == 0 {
+        return;
+    }
+    if matches!(profile, ParseProfile::ExactLiteralRuns) {
+        solve_literal_runs(start, candidates, literal_bits, emitter);
         return;
     }
     let prices = Prices::new(&emitter.state);
@@ -1040,34 +1049,163 @@ fn solve_segment(
         } else {
             (match_cost[index], false)
         };
-        for candidate in candidates[index] {
-            let available = (candidate.length as usize).min(count - index);
-            if available < MIN_MATCH {
-                continue;
-            }
-            let distance = candidate.distance as usize;
-            for length in match_lengths(available, bucket_edges) {
-                let cost = base
-                    + prices.match_cost(
-                        length,
-                        distance,
-                        from_literal,
-                        emitter.state.structural_types,
-                    );
-                let end = index + length;
-                if cost < match_cost[end] {
-                    match_cost[end] = cost;
-                    match_step[end] = Step::Match {
-                        from: u32::try_from(index).expect("segment index fits u32"),
-                        from_literal,
-                        length: u32::try_from(length).expect("match length fits u32"),
-                        distance: candidate.distance,
-                    };
+        relax_matches(
+            index,
+            &candidates[index],
+            (base, from_literal),
+            &prices,
+            (bucket_edges, emitter.state.structural_types),
+            (&mut match_cost, &mut match_step),
+        );
+    }
+
+    emit_segment(
+        start,
+        &literal_cost,
+        &match_cost,
+        &literal_step,
+        &match_step,
+        emitter,
+    );
+}
+
+fn solve_literal_runs(
+    start: usize,
+    candidates: &[[Candidate; 4]],
+    literal_bits: &[f64],
+    emitter: &mut Emitter,
+) {
+    let count = candidates.len();
+    let prices = Prices::new(&emitter.state);
+    let mut prefix = Vec::with_capacity(count + 1);
+    prefix.push(0.0);
+    for &bits in literal_bits {
+        prefix.push(prefix[prefix.len() - 1] + bits);
+    }
+    let mut literal_cost = vec![f64::INFINITY; count + 1];
+    let mut match_cost = vec![f64::INFINITY; count + 1];
+    let mut literal_step = vec![Step::Unreached; count + 1];
+    let mut match_step = vec![Step::Unreached; count + 1];
+    initialize_segment_costs(emitter, &mut literal_cost, &mut match_cost, true);
+
+    let mut minima: Vec<_> = (0..=count.ilog2()).map(|_| VecDeque::new()).collect();
+    for index in 0..=count {
+        if index != 0 {
+            let carried = emitter.literal_length;
+            let mut best = if carried == 0 {
+                (f64::INFINITY, 0)
+            } else {
+                let extension = bucket_price(&prices.literal_lengths, carried + index - 1)
+                    - bucket_price(&prices.literal_lengths, carried - 1);
+                (prefix[index] + extension, 0)
+            };
+            for (bucket, minimum) in minima.iter_mut().enumerate() {
+                let width = 1 << bucket;
+                let Some(source) = index.checked_sub(width) else {
+                    break;
+                };
+                let first = index.saturating_sub(2 * width - 1);
+                let reduced_cost = match_cost[source] - prefix[source];
+                if let Some((cost, from)) = window_minimum(minimum, first, source, reduced_cost) {
+                    let total = prefix[index]
+                        + prices.types[0]
+                        + cost
+                        + bucket_price(&prices.literal_lengths, width - 1);
+                    if total < best.0 {
+                        best = (total, from);
+                    }
                 }
+            }
+            literal_cost[index] = best.0;
+            literal_step[index] = Step::LiteralRun {
+                from: u32::try_from(best.1).expect("segment index fits u32"),
+            };
+        }
+        let Some(found) = candidates.get(index) else {
+            break;
+        };
+        let predecessor = if literal_cost[index] < match_cost[index] {
+            (literal_cost[index], true)
+        } else {
+            (match_cost[index], false)
+        };
+        relax_matches(
+            index,
+            found,
+            predecessor,
+            &prices,
+            (false, emitter.state.structural_types),
+            (&mut match_cost, &mut match_step),
+        );
+    }
+    emit_segment(
+        start,
+        &literal_cost,
+        &match_cost,
+        &literal_step,
+        &match_step,
+        emitter,
+    );
+}
+
+fn window_minimum(
+    queue: &mut VecDeque<(usize, f64)>,
+    first: usize,
+    source: usize,
+    cost: f64,
+) -> Option<(f64, usize)> {
+    while queue.front().is_some_and(|&(index, _)| index < first) {
+        queue.pop_front();
+    }
+    if cost.is_finite() {
+        while queue.back().is_some_and(|&(_, old)| old > cost) {
+            queue.pop_back();
+        }
+        queue.push_back((source, cost));
+    }
+    queue.front().map(|&(index, cost)| (cost, index))
+}
+
+fn relax_matches(
+    index: usize,
+    candidates: &[Candidate; 4],
+    (base, from_literal): (f64, bool),
+    prices: &Prices,
+    (bucket_edges, structural_types): (bool, bool),
+    (match_cost, match_step): (&mut [f64], &mut [Step]),
+) {
+    let count = match_cost.len() - 1;
+    for candidate in *candidates {
+        let available = (candidate.length as usize).min(count - index);
+        if available < MIN_MATCH {
+            continue;
+        }
+        let distance = candidate.distance as usize;
+        for length in match_lengths(available, bucket_edges) {
+            let cost = base + prices.match_cost(length, distance, from_literal, structural_types);
+            let end = index + length;
+            if cost < match_cost[end] {
+                match_cost[end] = cost;
+                match_step[end] = Step::Match {
+                    from: u32::try_from(index).expect("segment index fits u32"),
+                    from_literal,
+                    length: u32::try_from(length).expect("match length fits u32"),
+                    distance: candidate.distance,
+                };
             }
         }
     }
+}
 
+fn emit_segment(
+    start: usize,
+    literal_cost: &[f64],
+    match_cost: &[f64],
+    literal_step: &[Step],
+    match_step: &[Step],
+    emitter: &mut Emitter,
+) {
+    let count = match_cost.len() - 1;
     let mut path = Vec::new();
     let mut index = count;
     let mut in_literal = literal_cost[count] < match_cost[count];
@@ -1082,6 +1220,17 @@ fn solve_segment(
                 path.push(step);
                 index -= 1;
                 in_literal = from_literal;
+            }
+            Step::LiteralRun { from } => {
+                let length = index - from as usize;
+                path.extend(std::iter::repeat_n(
+                    Step::Literal {
+                        from_literal: false,
+                    },
+                    length,
+                ));
+                index = from as usize;
+                in_literal = false;
             }
             Step::Match {
                 from, from_literal, ..
@@ -1128,7 +1277,9 @@ fn emit_path(start: usize, path: Vec<Step>, emitter: &mut Emitter) -> usize {
                 emitter.matched(length as usize, distance as usize);
                 position += length as usize;
             }
-            Step::Unreached => unreachable!("path contains reached steps only"),
+            Step::Unreached | Step::LiteralRun { .. } => {
+                unreachable!("path contains expanded reached steps only")
+            }
         }
     }
     position
@@ -1154,6 +1305,25 @@ mod tests {
                 state.to_le_bytes()[0]
             })
             .collect()
+    }
+
+    #[test]
+    fn literal_bucket_minima_match_exhaustive_starts() {
+        let reduced = [4.0, 3.0, 3.0, f64::INFINITY, 5.0, -2.0, -2.0, -3.0, 1.0];
+        for width in [1, 2, 4, 8] {
+            let mut queue = std::collections::VecDeque::new();
+            for end in width..=reduced.len() {
+                let first = end.saturating_sub(2 * width - 1);
+                let last = end - width;
+                let expected = (first..=last)
+                    .filter(|&index| reduced[index].is_finite())
+                    .min_by(|&a, &b| reduced[a].total_cmp(&reduced[b]))
+                    .map(|index| (reduced[index].to_bits(), index));
+                let actual = super::window_minimum(&mut queue, first, last, reduced[last])
+                    .map(|(cost, index)| (cost.to_bits(), index));
+                assert_eq!(actual, expected);
+            }
+        }
     }
 
     #[test]
