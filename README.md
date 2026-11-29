@@ -15,18 +15,14 @@ TAK beats gzip -9 on Calgary and enwik9 and beats Zstandard-19 on Calgary.
 | Compressor | Compressed bytes |
 |---|---:|
 | xz -9 | 885,860 |
-| **TAK (TK32 with parser and byte-shuffle selection, RFC 0050 screen)** | **890,567** |
-| TAK (TK32 with optional byte shuffle, RFC 0038 screen) | 893,989 |
-| TAK (TK32, RFC 0034 parser) | 906,449 |
+| **TAK** | **890,567** |
 | Zstandard -19 | 921,073 |
 | gzip -9 | 1,059,335 |
 
-RFC 0050 saves 3,422 bytes over RFC 0038 and leaves Calgary 4,707 bytes
-above xz. Every trial restored exactly. The single-run search encoded at
-0.074 MB/s with 126,316 KiB peak RSS. The selected streams decoded at
-1.166 MB/s with 48,672 KiB peak RSS.
+The RFC 0050 selection is 4,707 bytes above xz. Every trial restored exactly.
+The single-run search encoded at 0.074 MB/s with 126,316 KiB peak RSS.
+The selected streams decoded at 1.166 MB/s with 48,672 KiB peak RSS.
 [Benchmark results](research/experiments/2026-11-29-cumulative-tk32-selection.md)
-
 
 ### enwik9 (1 GB)
 
@@ -34,11 +30,10 @@ above xz. Every trial restored exactly. The single-run search encoded at
 |---|---:|
 | xz -9 | 215.67 MB |
 | Zstandard -19 | 235.33 MB |
-| **TAK (TK32 match chain, RFC 0050 screen)** | **240.24 MB** |
-| TAK (TK32, RFC 0034 parser) | 243.40 MB |
+| **TAK** | **240.24 MB** |
 | gzip -9 | 322.59 MB |
 
-The single-run screen encoded at 0.79 MB/s with 261,816 KiB peak RSS.
+The RFC 0050 match chain encoded at 0.79 MB/s with 261,816 KiB peak RSS.
 The decoder restored and compared every byte at 2.96 MB/s with
 113,864 KiB peak RSS. The new artifact is 24,561,491 bytes above xz
 and 43,235,687 bytes above M2.

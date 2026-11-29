@@ -88,7 +88,8 @@ proportion to each change. Cross-platform behavior must remain covered by CI.
 - When an accepted complete artifact becomes the best measured TAK result,
   update the README benchmark table, performance line, result link, and exact
   distance-to-goal figures in the same change. Do not leave the README pointing
-  to a superseded profile.
+  to a superseded profile. Keep one TAK row per corpus. Preserve earlier
+  profiles in the linked experiment reports.
 
 Follow `benchmarks/methodology/phase-1.md` for controlled comparisons.
 
