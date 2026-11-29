@@ -27,6 +27,7 @@ pub(super) enum ParseProfile {
     ShiftedAnchor,
     CombinedMatchSearch,
     MatchChain,
+    DeepMatchChain,
     ChainShorterMatch,
     ChainDistancePrice,
 }
@@ -278,10 +279,17 @@ fn parse_priced_with_table<I: PricedInput>(
     let mut chain = matches!(
         profile,
         ParseProfile::MatchChain
+            | ParseProfile::DeepMatchChain
             | ParseProfile::ChainShorterMatch
             | ParseProfile::ChainDistancePrice
     )
-    .then(MatchChain::new);
+    .then(|| {
+        MatchChain::new(if matches!(profile, ParseProfile::DeepMatchChain) {
+            64
+        } else {
+            CHAIN_LIMIT
+        })
+    });
     let mut model = if matches!(profile, ParseProfile::Legacy) {
         LiteralPrices::Match8(Match8Model::new())
     } else {
@@ -376,11 +384,17 @@ const CHAIN_WINDOW: usize = 1 << 20;
 const CHAIN_LIMIT: usize = 16;
 const NO_LINK: u32 = u32::MAX;
 
-struct MatchChain(Vec<u32>);
+struct MatchChain {
+    links: Vec<u32>,
+    probe_limit: usize,
+}
 
 impl MatchChain {
-    fn new() -> Self {
-        Self(vec![NO_LINK; CHAIN_WINDOW])
+    fn new(probe_limit: usize) -> Self {
+        Self {
+            links: vec![NO_LINK; CHAIN_WINDOW],
+            probe_limit,
+        }
     }
 
     fn search_extras(
@@ -426,7 +440,7 @@ impl MatchChain {
             return Ok([best, previous]);
         };
         let mut source = entry.position;
-        for probe in 0..CHAIN_LIMIT {
+        for probe in 0..self.probe_limit {
             let index = usize::try_from(source).expect("encoder position fits usize");
             if source == NO_LINK || index >= position || position - index > CHAIN_WINDOW {
                 break;
@@ -443,7 +457,7 @@ impl MatchChain {
                     }
                 }
             }
-            source = self.0[index & (CHAIN_WINDOW - 1)];
+            source = self.links[index & (CHAIN_WINDOW - 1)];
         }
         Ok([best, previous])
     }
@@ -486,7 +500,7 @@ fn insert_position(
 ) {
     if let (Some(chain), Some(key)) = (chain, key) {
         let prior = table.entry(key).map_or(NO_LINK, |entry| entry.position);
-        chain.0[position & (CHAIN_WINDOW - 1)] = prior;
+        chain.links[position & (CHAIN_WINDOW - 1)] = prior;
     }
     table.insert(key, position);
 }
@@ -1308,6 +1322,41 @@ mod tests {
     }
 
     #[test]
+    fn deeper_chain_can_reach_past_the_standard_probe_limit() {
+        use super::{CHAIN_LIMIT, MatchChain, find_candidates, insert_position};
+
+        let mut bytes = b"abcdefgh12345678".to_vec();
+        bytes.extend(b"abcdefgh99999999".repeat(CHAIN_LIMIT));
+        let end = bytes.len();
+        bytes.extend_from_slice(b"abcdefgh12345678");
+        let mut input = SliceInput(&bytes);
+        for (probes, expected) in [(CHAIN_LIMIT, 0), (64, 16)] {
+            let mut table = ParserTable::new(false);
+            let mut chain = MatchChain::new(probes);
+            for position in (0..end).step_by(16) {
+                insert_position(
+                    &mut table,
+                    Some(&mut chain),
+                    input.key(position).unwrap(),
+                    position,
+                );
+            }
+            let key = input.key(end).unwrap();
+            let [ordinary, _] = find_candidates(&mut input, end, key, &table).unwrap();
+            let [found, _] = chain
+                .search(
+                    &mut input,
+                    end,
+                    table.entry(key.unwrap()),
+                    ordinary,
+                    |_, _| {},
+                )
+                .unwrap();
+            assert_eq!(found.length, expected);
+        }
+    }
+
+    #[test]
     fn literal_bucket_minima_match_exhaustive_starts() {
         let reduced = [4.0, 3.0, 3.0, f64::INFINITY, 5.0, -2.0, -2.0, -3.0, 1.0];
         for width in [1, 2, 4, 8] {
@@ -1364,7 +1413,7 @@ mod tests {
         let bytes = b"abcdefgh12345678abcdefgh99999999abcdefgh55555555abcdefgh12345678";
         let mut input = SliceInput(bytes);
         let mut table = ParserTable::new(false);
-        let mut chain = MatchChain::new();
+        let mut chain = MatchChain::new(super::CHAIN_LIMIT);
         for position in [0, 16, 32] {
             let key = input.key(position).unwrap();
             insert_position(&mut table, Some(&mut chain), key, position);
@@ -1387,7 +1436,7 @@ mod tests {
             b"abcdefgh12345678abcdefgh12349999abcdefgh55555555abcdefgh77777777abcdefgh12345678";
         let mut input = SliceInput(bytes);
         let mut table = ParserTable::new(false);
-        let mut chain = MatchChain::new();
+        let mut chain = MatchChain::new(super::CHAIN_LIMIT);
         for position in [0, 16, 32, 48] {
             let key = input.key(position).unwrap();
             insert_position(&mut table, Some(&mut chain), key, position);
