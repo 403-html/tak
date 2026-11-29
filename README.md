@@ -19,9 +19,9 @@ TAK beats gzip -9 on Calgary and enwik9 and beats Zstandard-19 on Calgary.
 | Zstandard -19 | 921,073 |
 | gzip -9 | 1,059,335 |
 
-The RFC 0050 selection is 4,707 bytes above xz. Every trial restored exactly. The single-run search encoded at
-0.074 MB/s with 126,316 KiB peak RSS. The selected streams decoded at
-1.166 MB/s with 48,672 KiB peak RSS.
+The RFC 0050 selection is 4,707 bytes above xz. Every trial restored exactly.
+The single-run search encoded at 0.074 MB/s with 126,316 KiB peak RSS.
+The selected streams decoded at 1.166 MB/s with 48,672 KiB peak RSS.
 [Benchmark results](research/experiments/2026-11-29-cumulative-tk32-selection.md)
 
 ### enwik9 (1 GB)
