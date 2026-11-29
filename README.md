@@ -30,15 +30,15 @@ The selected streams decoded at 1.171 MB/s with 48,680 KiB peak RSS.
 |---|---:|
 | xz -9 | 215.67 MB |
 | Zstandard -19 | 235.33 MB |
-| **TAK** | **240.24 MB** |
+| **TAK** | **239.46 MB** |
 | gzip -9 | 322.59 MB |
 
-The RFC 0050 match chain encoded at 0.79 MB/s with 261,816 KiB peak RSS.
-The decoder restored and compared every byte at 2.96 MB/s with
-113,864 KiB peak RSS. The new artifact is 24,561,491 bytes above xz
-and 43,235,687 bytes above M2.
+The RFC 0053 match chain encoded at 0.60 MB/s with 261,956 KiB peak RSS.
+The decoder restored and compared every byte at 2.81 MB/s with
+114,076 KiB peak RSS. The artifact is 23,788,771 bytes above xz
+and 42,462,967 bytes above M2.
 
-[Benchmark results](research/experiments/2026-11-29-cumulative-tk32-selection.md)
+[Benchmark results](research/experiments/2026-11-29-combined-tk32-selection.md)
 
 ## Build
 

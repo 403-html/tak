@@ -1,6 +1,6 @@
 # RFC 0053: Combine TK32 row prediction and deeper match search
 
-- Status: Calgary and Canterbury selection retained
+- Status: Corpus and full enwik9 validation complete
 - Date: 2026-11-29
 - Scope: Research encoder selection
 - Format change: None
@@ -72,5 +72,12 @@ Pairing the deeper chain with row prediction saves four bytes
 on Calgary pic and zero bytes on independent Canterbury. Both
 corpus gates fail. Neither held-out raster selects a row predictor.
 Keep the section 3 selection. All follow-up trials restore exactly.
+
+## 6. Full enwik9 result
+
+The sample-selected 64-position chain produces a 239,462,967-byte
+TK32 artifact and restores all 1,000,000,000 bytes exactly.
+It saves 772,720 bytes (0.322%) against RFC 0050 on the full input.
+The 64-position chain is retained for enwik9.
 
 [Experiment report](../../research/experiments/2026-11-29-combined-tk32-selection.md)
