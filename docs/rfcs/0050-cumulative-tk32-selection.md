@@ -1,6 +1,6 @@
 # RFC 0050: Evaluate cumulative TK32 encoder selection
 
-- Status: Both corpus stages verified
+- Status: Corpus stages and full enwik9 verified
 - Date: 2026-11-29
 - Scope: Research encoder selection
 - Format change: None
@@ -72,3 +72,9 @@ The enwik9 samples choose the RFC 0046 parser at width zero. Its
 complete streams total 997,063 bytes, 11,743 below the RFC 0034
 control. All 16 sample trials restore exactly. The sample gate
 passes for a complete enwik9 trial.
+
+## 6. Full enwik9 result
+
+The selected RFC 0046 encoder produces a complete 240,235,687-byte
+TK32 artifact. Streaming comparison confirms that all 1,000,000,000
+bytes restore exactly. The artifact is 24,561,491 bytes above xz -9.

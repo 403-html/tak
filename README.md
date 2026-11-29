@@ -34,16 +34,16 @@ above xz. Every trial restored exactly. The single-run search encoded at
 |---|---:|
 | xz -9 | 215.67 MB |
 | Zstandard -19 | 235.33 MB |
-| **TAK (TK32, RFC 0034 parser)** | **243.40 MB** |
+| **TAK (TK32 match chain, RFC 0050 screen)** | **240.24 MB** |
+| TAK (TK32, RFC 0034 parser) | 243.40 MB |
 | gzip -9 | 322.59 MB |
 
-The single-run screen encoded at 0.76 MB/s with 256,844 KiB peak RSS.
-The decoder restored and compared every byte at 2.42 MB/s with
-113,952 KiB peak RSS. The byte shuffle screen selected ordinary TK32 for
-enwik9. The artifact is 27,721,824 bytes above xz and 46,396,020
-above M2.
+The single-run screen encoded at 0.79 MB/s with 261,816 KiB peak RSS.
+The decoder restored and compared every byte at 2.96 MB/s with
+113,864 KiB peak RSS. The new artifact is 24,561,491 bytes above xz
+and 43,235,687 bytes above M2.
 
-[Benchmark results](research/experiments/2026-11-25-tk32-literal-repricing.md)
+[Benchmark results](research/experiments/2026-11-29-cumulative-tk32-selection.md)
 
 ## Build
 

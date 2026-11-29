@@ -68,6 +68,23 @@ control artifact hashes match RFC 0038. The RFC 0046 chain saves
 one profile for full-file validation. The sample result does not
 measure the complete enwik9 file.
 
+## Full enwik9 result
+
+| Profile | Complete bytes | Encode s | Decode and compare s | Encode MB/s | Decode and compare MB/s | Peak encoder KiB | Peak decoder and compare KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| RFC 0034 recorded control | 243,396,020 | 1,315.451 | 413.071 | 0.760 | 2.421 | 256,844 | 113,952 |
+| RFC 0050 sample-selected RFC 0046 | 240,235,687 | 1,269.997 | 338.269 | 0.787 | 2.956 | 261,816 | 113,864 |
+
+The chain saves 3,160,333 bytes (1.298%) against the recorded control.
+The measured gap is 24,561,491 bytes to xz -9, 4,906,748 to
+Zstandard -19, and 43,235,687 to the nominal 197 MB M2 ceiling.
+Every input byte matched in a streaming comparison. The two
+profiles used separate single-run screens. Workspace checks
+overlapped the start of this encode, so these times do not
+establish comparative throughput.
+
+[Recorded RFC 0034 control](2026-11-25-tk32-literal-repricing.md)
+
 ## Reproduction
 
 ```console
@@ -96,3 +113,14 @@ Each codec invocation uses one thread.
 - [Stage 2 Calgary](../../benchmarks/reports/raw/2026-11-29-tk32-cumulative-selection-calgary.tsv)
 - [Stage 2 Canterbury](../../benchmarks/reports/raw/2026-11-29-tk32-cumulative-selection-canterbury.tsv)
 - [enwik9 sample trials](../../benchmarks/reports/raw/2026-11-29-tk32-cumulative-selection-enwik9-samples.tsv)
+
+- [Full enwik9 trial](../../benchmarks/reports/raw/2026-11-29-tk32-cumulative-selection-enwik9.tsv)
+
+Run the selected full-file encode directly:
+
+```console
+target/release/tak-lz-stream encode-variable-order-match-chain enwik9 enwik9.tk32
+bash -o pipefail -c 'target/release/tak-lz-stream decode-variable-order enwik9.tk32 - --max-output 1000000000 | cmp enwik9 -'
+```
+
+Measure both commands with `benchmarks/runners/measure.py`.
