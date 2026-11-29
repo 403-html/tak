@@ -30,7 +30,7 @@ def timed(directory, *args):
     return timing.read_text(encoding="ascii").strip().split("\t")
 
 
-def screen_file(codec, source, encoders, widths, row_prediction=False):
+def screen_file(codec, source, encoders, widths, row_encoders):
     original = bounded_read(source, LIMIT)
     digest = sha256(original).hexdigest()
     rows = []
@@ -52,16 +52,16 @@ def screen_file(codec, source, encoders, widths, row_prediction=False):
             artifact.unlink()
             restored.unlink()
 
-        for width in widths:
-            trial(ENCODERS[0], width)
-        width = min(rows, key=lambda row: row[5])[4]
-        for encoder in encoders[1:]:
-            for candidate_width in (0, width) if width else (0,):
-                trial(encoder, candidate_width)
-        if row_prediction:
-            for encoder in ENCODERS[:2]:
-                for stride in ROW_STRIDES:
-                    trial(encoder, stride)
+        if widths:
+            for width in widths:
+                trial(ENCODERS[0], width)
+            width = min(rows, key=lambda row: row[5])[4]
+            for encoder in encoders[1:]:
+                for candidate_width in (0, width) if width else (0,):
+                    trial(encoder, candidate_width)
+        for encoder in row_encoders:
+            for stride in ROW_STRIDES:
+                trial(encoder, stride)
     selected = min(range(len(rows)), key=lambda index: rows[index][5])
     for index, row in enumerate(rows):
         print(*row, str(index == selected).lower(), sep="\t", flush=True)
@@ -75,6 +75,10 @@ def main():
     parser.add_argument("--identity-only", action="store_true")
     parser.add_argument("--row-prediction", action="store_true")
     parser.add_argument("--deep-chain", action="store_true")
+    parser.add_argument(
+        "--row-only", choices=ENCODERS, metavar="ENCODER",
+        help="run only row-stride trials with this encoder",
+    )
     args = parser.parse_args()
     if args.identity_only and args.row_prediction:
         parser.error("--row-prediction requires transform trials")
@@ -82,9 +86,15 @@ def main():
     if args.deep_chain:
         encoders += (ENCODERS[4],)
     widths = (0,) if args.identity_only else WIDTHS
+    row_encoders = ENCODERS[:2] if args.row_prediction else ()
+    if args.row_only:
+        if args.literal_runs or args.identity_only or args.row_prediction or args.deep_chain:
+            parser.error("--row-only cannot be combined with other trial options")
+        widths = ()
+        row_encoders = (args.row_only,)
     print(HEADER, flush=True)
     for source in sorted(args.dataset.iterdir()):
-        screen_file(args.codec, source, encoders, widths, args.row_prediction)
+        screen_file(args.codec, source, encoders, widths, row_encoders)
 
 
 if __name__ == "__main__":
