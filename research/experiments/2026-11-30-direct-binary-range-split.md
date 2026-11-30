@@ -33,3 +33,18 @@ logical CPUs, two-CPU quota, 10,207,480 KiB visible RAM, 8 GiB
 cgroup limit, Rust 1.85.0, Python 3.12.14, and one codec thread.
 
 - [Raw paired trials](../../benchmarks/reports/raw/2026-11-30-direct-binary-range-split-screen.tsv)
+
+## Full enwik9 verification
+
+The full artifact and input match the RFC 0055 digests. The
+candidate decodes and compares every one of the 1,000,000,000
+bytes using the existing output limit and CRC. Decode and
+comparison take 301.008 s (3.322 MB/s)
+with 113,972 KiB peak process RSS. Use the paired window medians
+for comparative timing. The full-file result is from one run,
+and the recorded RFC 0057 full verification took 291.278 s.
+
+The 237,012,080-byte artifact is 21,337,884 bytes above
+xz -9 and 40,012,080 bytes above the 197 MB M2 ceiling.
+
+- [Full frozen-stream result](../../benchmarks/reports/raw/2026-11-30-direct-binary-range-split-enwik9.tsv)
