@@ -36,3 +36,22 @@ logical CPUs, two-CPU quota, 10,207,480 KiB visible RAM, 8 GiB
 cgroup limit, Rust 1.85.0, Python 3.12.14, and one codec thread.
 
 - [Raw paired trials](../../benchmarks/reports/raw/2026-11-30-tk32-populated-group-mask-screen.tsv)
+
+## Full enwik9 verification
+
+The input and 237,012,080-byte artifact match the RFC 0055
+digests. The candidate decoder restores all 1,000,000,000 bytes
+and passes the streaming comparison with the output limit set
+to 1,000,000,000. Decode and compare take 291.278 s
+(3.433 MB/s), with 113,864 KiB peak process RSS.
+The fresh RFC 0056 control takes 367.216 s
+(2.723 MB/s) with 113,888 KiB peak
+process RSS. Run each decoder once, candidate first. The earlier
+RFC 0056 verification took 285.904 s. Use the repeated window
+screen for matched median timing. Full-file measurements are
+single-run checks.
+
+The artifact is 21,337,884 bytes above xz -9 and 40,012,080
+bytes above the nominal 197 MB M2 ceiling.
+
+- [Full frozen-stream result](../../benchmarks/reports/raw/2026-11-30-tk32-populated-group-mask-enwik9.tsv)

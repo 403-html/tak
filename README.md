@@ -35,11 +35,11 @@ Selected streams decoded at 1.097 MB/s with 48,672 KiB peak RSS.
 | gzip -9 | 322.59 MB |
 
 The RFC 0055 match chain encoded at 0.47 MB/s with 290,492 KiB peak RSS.
-The RFC 0056 decoder restored and compared every byte at 3.50 MB/s
-with 113,968 KiB peak RSS. The artifact is 21,337,884 bytes above xz
+The RFC 0057 decoder restored and compared every byte at 3.43 MB/s
+with 113,864 KiB peak RSS. The artifact is 21,337,884 bytes above xz
 and 40,012,080 bytes above M2.
 
-[Encode results](research/experiments/2026-11-30-wider-tk32-match-chain.md) · [Profile and shared decoder results](research/experiments/2026-11-30-tk32-search-profiles.md)
+[Encode results](research/experiments/2026-11-30-wider-tk32-match-chain.md) · [Decode results](research/experiments/2026-11-30-tk32-populated-group-mask.md)
 
 ## Build
 

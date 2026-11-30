@@ -1,6 +1,6 @@
 # RFC 0057: Index populated TK32 frequency groups
 
-- Status: Paired speed gates passed
+- Status: Accepted after full enwik9 verification
 - Date: 2026-11-30
 - Scope: Shared encoder and decoder implementation
 - Format change: None
@@ -26,5 +26,12 @@ The sum of decode medians drops 6.6% on the enwik9 window and
 8.4% on held-out reymont. Every profile improves, every decode
 restores exactly, and both encoders reproduce the frozen streams.
 Advance to the full enwik9 artifact.
+
+## Full enwik9 verification
+
+The candidate decoder restores all 1,000,000,000 bytes from
+the retained 237,012,080-byte stream. Decode and streaming
+comparison take 291.278 seconds. Peak process RSS is
+113,864 KiB. Retain the mask in the shared decoder.
 
 [Experiment report](../../research/experiments/2026-11-30-tk32-populated-group-mask.md)
