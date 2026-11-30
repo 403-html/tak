@@ -22,6 +22,13 @@ ENCODERS = (
     "encode-variable-order-deep-chain",
 )
 ROW_STRIDES = (216, 256, 304)
+RASTER_STRIDE = 216
+RASTER_COLUMNS = {
+    400: (8, False),
+    401: (32, False),
+    402: (8, True),
+    403: (32, True),
+}
 DELTA_PARAMETER_OFFSET = 100
 DELTA_WIDTHS = tuple(DELTA_PARAMETER_OFFSET + width for width in WIDTHS[1:])
 BIT_PLANE_PARAMETER = 1
@@ -32,6 +39,7 @@ FILE_INPUT_LIMIT = (1 << 32) - 1
 MAGIC = b"TBS1"
 HEADER = struct.Struct("<4sBI")
 ROW_MAGIC = b"TRX1"
+RASTER_MAGIC = b"TRC1"
 DELTA_MAGIC = b"TDS1"
 BIT_PLANE_MAGIC = b"TBP1"
 ROW_HEADER = struct.Struct("<4sHI")
@@ -65,6 +73,20 @@ def delta_shuffle(block, parameter, inverse=False):
     return transform(differences, width)
 
 
+def raster_columns(block, parameter, inverse=False):
+    tile_rows, predict = RASTER_COLUMNS[parameter]
+    tile_bytes = RASTER_STRIDE * tile_rows
+    if predict and not inverse:
+        block = lag_xor(block, RASTER_STRIDE)
+    result = bytearray()
+    for start in range(0, len(block), tile_bytes):
+        tile = block[start:start + tile_bytes]
+        result.extend(transform(tile, RASTER_STRIDE, inverse))
+    if predict and inverse:
+        result = lag_xor(result, RASTER_STRIDE, inverse=True)
+    return result
+
+
 def transpose_bits(word):
     # Swap the off-diagonal blocks at each scale of the 8 by 8 matrix.
     for shift, mask in (
@@ -96,6 +118,8 @@ def bit_plane_shuffle(block, _parameter, inverse=False):
 def transform_file(source, output, parameter, *, inverse=False, expected_crc=None):
     if parameter in ROW_STRIDES:
         convert = lag_xor
+    elif parameter in RASTER_COLUMNS:
+        convert = raster_columns
     elif parameter in DELTA_WIDTHS:
         convert = delta_shuffle
     elif parameter == BIT_PLANE_PARAMETER:
@@ -127,6 +151,8 @@ def encode(codec, source, output, parameter, *, encoder=ENCODERS[0]):
             header, magic, field = HEADER, DELTA_MAGIC, parameter - DELTA_PARAMETER_OFFSET
         elif parameter in ROW_STRIDES:
             header, magic, field = ROW_HEADER, ROW_MAGIC, parameter
+        elif parameter in RASTER_COLUMNS:
+            header, magic, field = ROW_HEADER, RASTER_MAGIC, parameter
         elif parameter == BIT_PLANE_PARAMETER:
             header, magic, field = HEADER, BIT_PLANE_MAGIC, parameter
         else:
@@ -165,6 +191,8 @@ def decode(codec, source, output, limit):
                 header, supported = HEADER, (BIT_PLANE_PARAMETER,)
             elif magic == ROW_MAGIC:
                 header, supported = ROW_HEADER, ROW_STRIDES
+            elif magic == RASTER_MAGIC:
+                header, supported = ROW_HEADER, RASTER_COLUMNS
             else:
                 raise ValueError("unknown transform wrapper magic")
             data = artifact.read(header.size)
@@ -236,7 +264,9 @@ def main():
         elif args.bit_planes:
             parameters += (BIT_PLANE_PARAMETER,)
         screen(args.codec, args.source, parameters)
-    elif args.operation == "encode" and args.parameter in WIDTHS + ROW_STRIDES + DELTA_WIDTHS + (BIT_PLANE_PARAMETER,):
+    elif args.operation == "encode" and args.parameter in (
+        WIDTHS + ROW_STRIDES + tuple(RASTER_COLUMNS) + DELTA_WIDTHS + (BIT_PLANE_PARAMETER,)
+    ):
         encode(args.codec, args.source, args.output, args.parameter, encoder=args.encoder)
     elif args.operation == "decode" and 0 <= args.parameter <= FILE_INPUT_LIMIT:
         decode(args.codec, args.source, args.output, args.parameter)
