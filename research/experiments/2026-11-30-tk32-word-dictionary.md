@@ -93,3 +93,40 @@ tokens, a marker across the read boundary, and size ties.
 
 - [Raw wrapper trials](../../benchmarks/reports/raw/2026-11-30-tk32-word-dictionary-transfer.tsv)
 - [Raw dickens control](../../benchmarks/reports/raw/2026-11-30-tk32-word-dictionary-dickens-control.tsv)
+
+## Full enwik9 result
+
+| Method | Complete bytes | Encode s | Encode MB/s | Encode peak KiB | Decode + compare s | Decode + compare MB/s | Decode peak KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| TWD2 word dictionary and TK32 | 232,193,874 | 1573.856 | 0.635 | 277,452 | 253.012 | 3.952 | 107,472 |
+| Zstandard 1.5.7 -19 | 235,328,939 | 1117.429 | 0.895 | 234,496 | 5.509 | 181.521 | 12,160 |
+
+Both artifacts restore all 1,000,000,000 bytes exactly.
+The TWD2 artifact saves 4,818,206 bytes against the plain
+TK32 result. It is 3,135,065 bytes below Zstandard -19.
+The decoder verifies the original CRC and length in addition
+to the embedded TK32 checks. The new artifact is
+16,519,678 bytes above xz -9 and 35,193,874 bytes above the M2 ceiling.
+
+The transformed input contains 914,411,472
+bytes and the wrapper header uses 2,002 bytes.
+Dictionary preparation takes 58.354 s, the
+selected inner encode takes 1514.282 s, and wrapper
+assembly takes 1.220 s. The encode column sums
+those three stages. A full two-candidate search also pays
+for the plain TK32 encode. This run reuses that artifact
+and does not time that search. The selected decoder spools
+one embedded TK32 artifact to scratch. Scratch space and
+per-process peak RSS are different quantities.
+
+The Zstandard recheck uses the same command and reproduces the
+historical complete size. Both timings compare restored bytes.
+These are single-run size and correctness validations.
+
+```console
+zstd -q -19 -c enwik9 > enwik9.zst
+zstd -q -d -c enwik9.zst | cmp -- enwik9 -
+```
+
+- [Raw full TAK result](../../benchmarks/reports/raw/2026-11-30-tk32-word-dictionary-full.tsv)
+- [Raw full Zstandard recheck](../../benchmarks/reports/raw/2026-11-30-tk32-word-dictionary-zstd.tsv)

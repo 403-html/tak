@@ -1,6 +1,6 @@
 # RFC 0079: Select complete TK32 word dictionary artifacts
 
-- Status: Experimental
+- Status: Retained for maximum-compression research selection
 - Date: 2026-11-30
 - Scope: Maximum-compression research selection
 - Format change: New research wrapper TWD2
@@ -56,3 +56,14 @@ The reference runner uses a 64 KiB input buffer and a
 bounded expansion buffer. It spools the inner artifact to
 a temporary file for the existing seekable decoder.
 The wrapper is experimental and has no TAK-C identifier.
+
+## Result
+
+The selector keeps plain TK32 on reymont and saves
+72,216 complete bytes on independent dickens. The full
+enwik9 wrapper contains 232,193,874 bytes and restores
+all 1,000,000,000 bytes exactly. It is 3,135,065 bytes below
+Zstandard -19. Both full TAK stages stay below 1 GiB
+of peak process RSS.
+
+[Experiment report](../../research/experiments/2026-11-30-tk32-word-dictionary.md)
