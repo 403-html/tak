@@ -50,6 +50,22 @@ The current `tak benchmark` command is a quick development check. It performs
 one in-process sample and does not measure peak RSS. It MUST NOT be used as a
 publication-quality result.
 
+### Paired TK32 decoder measurements
+
+Pass the same complete TK32 stream to both release decoders. Use the Linux
+runner to measure a streaming decode and byte comparison in each arm.
+
+```console
+benchmarks/runners/run-tk32-decode-pairs.sh CONTROL CANDIDATE INPUT ARTIFACT > pairs.tsv
+```
+
+The runner verifies each output against INPUT and sets its byte length as
+the decoder output limit. It records the input, artifact, and decoder
+SHA-256 digests. Repetition zero is a recorded warm-up. Exclude it from
+the five-run medians and measured peak RSS. Run the candidate first on
+even repetitions and the control first on odd repetitions. Both binaries
+may be the same for a timing variation check. Time encodes separately.
+
 ## Initial comparisons
 
 Record `gzip -9`, `xz -9`, available Zstandard levels, and every TAK method.
