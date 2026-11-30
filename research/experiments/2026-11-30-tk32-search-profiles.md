@@ -93,3 +93,24 @@ bash -o pipefail -c '"$1" decode-variable-order "$2" - --max-output "$3" | cmp "
 ```
 
 - [Paired decoder trials](../../benchmarks/reports/raw/2026-11-30-tk32-shared-decoder-screen.tsv)
+
+## Full enwik9 decode verification
+
+| Profile | Complete bytes | Candidate decode and compare s | Candidate MB/s | Candidate peak KiB |
+|---|---:|---:|---:|---:|
+| 16 positions and 1 MiB (RFC 0050) | 240,235,687 | 317.804 | 3.147 | 113,904 |
+| 64 positions and 8 MiB (RFC 0055) | 237,012,080 | 285.904 | 3.498 | 113,968 |
+
+The same optimized decoder restores all 1,000,000,000 bytes from
+each frozen stream. The input and artifact digests match the
+recorded full-file runs. The checksum and 1,000,000,000-byte
+output limit remain active. The decoder uses less than 1 GiB.
+Time each full verification once, including its streaming byte
+comparison, with the pipeline from the paired screen. Use the
+paired medians for comparative decoder timing.
+
+The maximum-effort stream has the lower decode time in both
+paired screens and in the full-file verification. Each profile
+needs its own encode and decode measurements.
+
+- [Full frozen-stream results](../../benchmarks/reports/raw/2026-11-30-tk32-shared-decoder-enwik9.tsv)

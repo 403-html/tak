@@ -1,6 +1,6 @@
 # RFC 0056: Assign separate TK32 search budgets
 
-- Status: General-purpose candidate misses the size gate
+- Status: Shared decoder accepted, general-purpose candidate experimental
 - Date: 2026-11-30
 - Scope: Research encoder profiles
 - Format change: None
@@ -42,7 +42,6 @@ The 16-position profile encodes Silesia reymont in 10.033 seconds,
 passes the remaining checks. Keep both existing research
 commands available for controlled comparisons.
 
-[Experiment report](../../research/experiments/2026-11-30-tk32-search-profiles.md)
 
 ## 4. Shared decoder screening
 
@@ -70,3 +69,12 @@ The candidate reduces the sum of median decode times by 12.8% on
 reymont and 20.2% on the enwik9 window. Each profile improves.
 Every decode restores exactly and the candidate encoders reproduce
 the frozen streams byte for byte. Advance to full enwik9 decoding.
+
+## 6. Full enwik9 verification
+
+The optimized decoder restores both frozen enwik9 streams
+byte for byte under the original output limit. Retain the
+shared decoder optimization. The encoder budgets and TK32
+syntax remain as measured in the profile screen.
+
+[Experiment report](../../research/experiments/2026-11-30-tk32-search-profiles.md)
