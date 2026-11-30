@@ -24,6 +24,23 @@ reproduces RFC 0053's artifact hash on the first 1 MiB of enwik9.
 The wider chain advances to full enwik9. The timings are
 single-run screening data.
 
+## Full enwik9 result
+
+| Chain window | Complete bytes | Encode s | Encode MB/s | Encoder peak KiB | Decode and compare s | Decode and compare MB/s | Decoder and compare peak KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 MiB (RFC 0053) | 239,462,967 | 1,667.062 | 0.600 | 261,956 | 356.339 | 2.806 | 114,076 |
+| 8 MiB | 237,012,080 | 2,144.971 | 0.466 | 290,492 | 396.406 | 2.523 | 113,984 |
+
+The wider chain saves 2,450,887 bytes (1.023%) on the full stream. The decoder and
+streaming comparison restored all 1,000,000,000 bytes exactly.
+Retain the 8 MiB chain as the enwik9 research profile. The retained stream
+is 21,337,884 bytes above xz -9 and 1,683,141 above Zstandard -19.
+The gap to the 197 MB M2 ceiling is 40,012,080 bytes. It
+is 127,012,080 bytes above the 110 MB end of the M4 target.
+
+The full-file control is the recorded RFC 0053 run. The two
+single-run timings describe their respective screening runs.
+
 ## Reproduction
 
 Use the full enwik9 input from RFC 0053. Extract two 8 MiB
@@ -47,6 +64,16 @@ decoder with `benchmarks/runners/measure.py`. Times include
 process startup and file I/O. The byte comparison follows the
 timed decode. The experiment uses one run per profile and input.
 
+For the full trial, time these commands from the directory that
+contains enwik9. The decode measurement includes byte comparison.
+The pipeline requires both the decoder and the comparison to exit
+successfully.
+
+```console
+target/release/tak-lz-stream encode-variable-order-wide-chain enwik9 enwik9.tk32
+bash -o pipefail -c 'target/release/tak-lz-stream decode-variable-order enwik9.tk32 - --max-output 1000000000 | cmp enwik9 -'
+```
+
 Encoder source is `eee5fba2a4add9826f79b0164f477e4cca137ca1`
 plus RFC 0055. The system uses Linux 6.18.57 on an Intel Xeon
 Platinum 8573C (x86-64) with three visible logical CPUs and
@@ -55,3 +82,4 @@ and limits CPU time to two logical CPUs. The codec uses one
 thread. Rust 1.85.0 release build and Python 3.12.14.
 
 - [Window and Silesia trials](../../benchmarks/reports/raw/2026-11-30-wider-tk32-match-chain-screen.tsv)
+- [Full enwik9 trials](../../benchmarks/reports/raw/2026-11-30-wider-tk32-match-chain-enwik9.tsv)

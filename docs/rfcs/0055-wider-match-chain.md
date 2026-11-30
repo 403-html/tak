@@ -1,6 +1,6 @@
 # RFC 0055: Test a wider TK32 match chain
 
-- Status: Window and transfer gates passed
+- Status: Full enwik9 validation complete
 - Date: 2026-11-30
 - Scope: Encoder search
 - Format change: None
@@ -40,5 +40,11 @@ The wider chain saves 27,106 bytes (0.589%) across the two
 enwik9 windows and 14,789 bytes (1.095%) on Silesia reymont.
 All six streams restore exactly and meet the memory limit.
 The candidate advances to full enwik9.
+
+## 4. Full enwik9 result
+
+The 8 MiB chain produces a 237,012,080-byte TK32 stream. It
+saves 2,450,887 bytes (1.023%) against RFC 0053 and restores every byte exactly.
+Retain the 8 MiB chain as the enwik9 research profile.
 
 [Experiment report](../../research/experiments/2026-11-30-wider-tk32-match-chain.md)
