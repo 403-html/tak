@@ -1627,6 +1627,10 @@ trait BlockByteModel {
     fn range(&self, symbol: u8) -> (u32, u32, u32);
     fn symbol(&self, value: u32) -> (u8, u32, u32, u32);
     fn update(&mut self, symbol: u8);
+    // The caller sets the phase to None before copying a match.
+    fn update_match(&mut self, symbol: u8) {
+        self.update(symbol);
+    }
     fn total(&self) -> u32;
 }
 
@@ -1757,6 +1761,13 @@ impl BlockByteModel for PhaseMatchModel {
         if let Some((phase, width, total, hit)) = self.pending_mixture_update.take() {
             self.mixtures[phase].update(width, total, hit);
         }
+        ByteModel::update(&mut self.model, symbol);
+    }
+
+    fn update_match(&mut self, symbol: u8) {
+        debug_assert!(self.phase.is_none());
+        debug_assert!(self.decoded_prediction_bonus.get().is_none());
+        debug_assert!(self.pending_mixture_update.get().is_none());
         ByteModel::update(&mut self.model, symbol);
     }
 
@@ -2522,7 +2533,7 @@ fn decode_lz_stream_with_model(
                 for _ in 0..length {
                     let byte = restored.match_byte(distance)?;
                     restored.push(byte)?;
-                    model.update(byte);
+                    model.update_match(byte);
                 }
                 previous_was_literal = false;
             }

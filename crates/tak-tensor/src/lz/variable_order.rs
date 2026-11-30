@@ -169,6 +169,14 @@ impl IntegerVariableOrder {
             TOTAL,
         )
     }
+
+    fn update_contexts(&mut self, symbol: u8) {
+        for (slot, key) in contexts(self.history, self.seen) {
+            self.table[slot].update(key, symbol);
+        }
+        self.history = (self.history << 8) | u64::from(symbol);
+        self.seen = (self.seen + 1).min(6);
+    }
 }
 
 impl BlockByteModel for IntegerVariableOrder {
@@ -221,11 +229,12 @@ impl BlockByteModel for IntegerVariableOrder {
 
     fn update(&mut self, symbol: u8) {
         self.base.update(symbol);
-        for (slot, key) in contexts(self.history, self.seen) {
-            self.table[slot].update(key, symbol);
-        }
-        self.history = (self.history << 8) | u64::from(symbol);
-        self.seen = (self.seen + 1).min(6);
+        self.update_contexts(symbol);
+    }
+
+    fn update_match(&mut self, symbol: u8) {
+        self.base.update_match(symbol);
+        self.update_contexts(symbol);
     }
 
     fn total(&self) -> u32 {
