@@ -20,9 +20,9 @@ TAK beats xz -9, Zstandard-19, and gzip -9 on independent Calgary files. It also
 | gzip -9 | 1,059,335 |
 
 The RFC 0054 selection is 12,671 bytes below single-threaded xz -9.
-Every trial restored exactly. The single-run search encoded at 0.020 MB/s
-with 160,704 KiB peak RSS. Selected streams decoded at 1.097 MB/s with
-48,672 KiB peak RSS.
+Every trial restored exactly. Encoding the selected streams took 7.174 s
+(0.453 MB/s, 126,328 KiB peak RSS). The full search took 163.508 s.
+Selected streams decoded at 1.097 MB/s with 48,672 KiB peak RSS.
 [Benchmark results](research/experiments/2026-11-30-raster-column-scan.md)
 
 ### enwik9 (1 GB)
@@ -31,15 +31,15 @@ with 160,704 KiB peak RSS. Selected streams decoded at 1.097 MB/s with
 |---|---:|
 | xz -9 | 215.67 MB |
 | Zstandard -19 | 235.33 MB |
-| **TAK** | **239.46 MB** |
+| **TAK** | **237.01 MB** |
 | gzip -9 | 322.59 MB |
 
-The RFC 0053 match chain encoded at 0.60 MB/s with 261,956 KiB peak RSS.
-The decoder restored and compared every byte at 2.81 MB/s with
-114,076 KiB peak RSS. The artifact is 23,788,771 bytes above xz
-and 42,462,967 bytes above M2.
+The RFC 0055 match chain encoded at 0.47 MB/s with 290,492 KiB peak RSS.
+The decoder restored and compared every byte at 2.52 MB/s with
+113,984 KiB peak RSS. The artifact is 21,337,884 bytes above xz
+and 40,012,080 bytes above M2.
 
-[Benchmark results](research/experiments/2026-11-29-combined-tk32-selection.md)
+[Benchmark results](research/experiments/2026-11-30-wider-tk32-match-chain.md)
 
 ## Build
 

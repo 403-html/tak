@@ -49,10 +49,29 @@ LZMA2 payload has the same byte length in both. The comparison
 above uses the smaller, freshly verified one-thread reference.
 Against the older total, TAK is 12,815 bytes smaller.
 
-Encode time sums all trials and excludes the verification decodes.
-Decode time sums the selected streams. The Calgary search takes
-1.70 times the previous encoding time in this screen. Compare the
-single-run timings as screening data.
+Encode search time sums all trial encodes. Decode time sums the
+selected streams. Both exclude the comparisons after decode.
+The Calgary search takes 1.70 times the previous search time in
+this screen.
+
+## Selected-stream encode cost
+
+| Corpus and profile | All trial encodes s | Selected encodes s | Other trial encodes s | Selected encode MB/s | Selected encode peak KiB |
+|---|---:|---:|---:|---:|---:|
+| Calgary RFC 0053 | 95.938 | 6.597 | 89.341 | 0.493 | 126,328 |
+| Calgary RFC 0054 | 163.508 | 7.174 | 156.334 | 0.453 | 126,328 |
+| Calgary xz -9, one thread | 1.771 | 1.771 | 0 | 1.836 | 61,056 |
+| Canterbury RFC 0053 | 64.778 | 3.741 | 61.037 | 0.614 | 108,932 |
+| Canterbury RFC 0054 | 101.397 | 3.741 | 97.657 | 0.614 | 108,932 |
+
+Selected encode time sums the measured encodes of the winners,
+using one encode per input. It includes wrapper work and file I/O.
+For RFC 0054 use the rows with `selected=true`. For RFC 0053 filter
+out modes 400 through 403 before choosing the first smallest
+artifact per file. The other trial encodes account for 95.6%
+of Calgary's RFC 0054 encode search time. A selector would have to
+preserve the winning choices to recover this time at the same
+compressed size. The selected totals are sums from one screening run.
 
 The raster mode was selected only for packed raster inputs in
 this experiment. The enwik9 comparison uses the verified RFC 0053
