@@ -53,8 +53,9 @@ index or a missing byte after FF. Reject excess output,
 a final length mismatch, or an original CRC mismatch.
 
 The reference runner uses a 64 KiB input buffer and a
-bounded expansion buffer. It spools the inner artifact to
-a temporary file for the existing seekable decoder.
+bounded expansion buffer. The original runner spools the inner
+artifact to a temporary file. [RFC 0080](0080-twd2-seekable-payload.md)
+decodes the embedded TK32 stream in place.
 The wrapper is experimental and has no TAK-C identifier.
 
 ## Result

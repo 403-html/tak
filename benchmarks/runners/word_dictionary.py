@@ -115,23 +115,33 @@ def restore(source, output, length, expected_crc, words):
 
 
 def decode(codec, artifact, limit, output, scratch):
-    with artifact.open("rb") as source, TemporaryDirectory(dir=scratch) as directory:
+    with artifact.open("rb") as source:
         if artifact.stat().st_size > MAX_WRAPPER:
             raise ValueError("TWD2 artifact limit exceeded")
         length, crc, words = read_header(source, limit)
-        inner = Path(directory) / "payload.tk32"
-        with inner.open("xb") as payload:
-            copyfileobj(source, payload, BLOCK_BYTES)
         maximum = min(2 * length, MAX_OUTPUT)
-        command = [str(codec), "decode-variable-order", str(inner), "-", "--max-output", str(maximum)]
-        with subprocess.Popen(command, stdout=subprocess.PIPE) as child:
-            try:
-                restore(child.stdout, output, length, crc, words)
-            except (OSError, ValueError):
-                child.kill()
-                raise
-            if child.wait():
-                raise ValueError("embedded TK32 decoder failed")
+        if scratch is None:
+            decode_payload(codec, artifact, maximum, output, length, crc, words, source.tell())
+        else:
+            with TemporaryDirectory(dir=scratch) as directory:
+                inner = Path(directory) / "payload.tk32"
+                with inner.open("xb") as payload:
+                    copyfileobj(source, payload, BLOCK_BYTES)
+                decode_payload(codec, inner, maximum, output, length, crc, words)
+
+
+def decode_payload(codec, artifact, maximum, output, length, crc, words, offset=None):
+    command = [str(codec), "decode-variable-order", str(artifact), "-", "--max-output", str(maximum)]
+    if offset is not None:
+        command.extend(("--offset", str(offset)))
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as child:
+        try:
+            restore(child.stdout, output, length, crc, words)
+        except (OSError, ValueError):
+            child.kill()
+            raise
+        if child.wait():
+            raise ValueError("embedded TK32 decoder failed")
 
 
 def select(plain, wrapped):
@@ -151,7 +161,7 @@ def main():
     reverse.add_argument("codec", type=Path)
     reverse.add_argument("artifact", type=Path)
     reverse.add_argument("--max-output", type=int, required=True)
-    reverse.add_argument("--scratch", type=Path)
+    reverse.add_argument("--scratch", type=Path, help="copy the payload to this directory before decoding")
     choose = subcommands.add_parser("select")
     choose.add_argument("plain", type=Path)
     choose.add_argument("wrapped", type=Path)
