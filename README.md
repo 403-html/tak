@@ -20,9 +20,9 @@ TAK beats xz -9, Zstandard-19, and gzip -9 on independent Calgary files. It also
 | gzip -9 | 1,059,335 |
 
 The RFC 0054 selection is 12,671 bytes below single-threaded xz -9.
-Every trial restored exactly. The single-run search encoded at 0.020 MB/s
-with 160,704 KiB peak RSS. Selected streams decoded at 1.097 MB/s with
-48,672 KiB peak RSS.
+Every trial restored exactly. Encoding the selected streams took 7.174 s
+(0.453 MB/s, 126,328 KiB peak RSS). The full search took 163.508 s.
+Selected streams decoded at 1.097 MB/s with 48,672 KiB peak RSS.
 [Benchmark results](research/experiments/2026-11-30-raster-column-scan.md)
 
 ### enwik9 (1 GB)
