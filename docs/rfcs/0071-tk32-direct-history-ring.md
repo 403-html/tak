@@ -1,6 +1,6 @@
 # RFC 0071: Overwrite the oldest history byte directly
 
-- Status: Initial paired screen misses the per-stream gate
+- Status: Rejected after confirmation
 - Date: 2026-11-30
 - Scope: Streaming decoder implementation
 - Format change: None

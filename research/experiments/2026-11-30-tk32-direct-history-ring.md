@@ -42,3 +42,34 @@ visible RAM, 8 GiB cgroup limit, Rust 1.85.0, Python 3.12.14,
 and one codec thread.
 
 - [Initial paired trials](../../benchmarks/reports/raw/2026-11-30-tk32-direct-history-ring-initial.tsv)
+
+## Confirmation and pooled screen
+
+[RFC 0072](../../docs/rfcs/0072-confirm-tk32-history-ring.md)
+repeats the initial procedure with the same encoder,
+decoder, input, and artifact digests. The pooled medians
+exclude both warm-up rounds and use ten runs per arm.
+
+| Input and profile | Complete bytes | Control median s | Control MB/s | Control peak KiB | Candidate median s | Candidate MB/s | Candidate peak KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| reymont, 16 probes | 1,363,213 | 2.293 | 2.890 | 59,892 | 2.219 | 2.987 | 59,976 |
+| reymont, 64 probes | 1,335,740 | 1.747 | 3.793 | 60,012 | 1.772 | 3.739 | 59,936 |
+| enwik9 window, 16 probes | 2,376,688 | 3.289 | 2.550 | 50,220 | 2.911 | 2.882 | 50,284 |
+| enwik9 window, 64 probes | 2,358,044 | 3.147 | 2.666 | 50,232 | 3.265 | 2.569 | 50,284 |
+
+Fresh summed medians increase 5.670% on held-out reymont
+and 11.672% on enwik9. The pooled median sums fall 1.221%
+and 4.048%, respectively, and the pooled 64-probe enwik9
+stream exceeds the slowdown cap at 3.750%. Both gates fail.
+All 96 decodes restore exactly and the frozen encodes
+reproduce in both rounds. Reject the ring before full enwik9.
+
+For the candidate, store history in a vector with a cursor
+initially zero. Append while growing and replace the cursor
+slot when full. Increment and wrap at the logical capacity.
+Read matches at the write cursor minus distance, with the
+same wrap modulus. Check the distance against live history
+before reading and keep the output and model operations
+from the control.
+
+- [Confirmation paired trials](../../benchmarks/reports/raw/2026-11-30-tk32-direct-history-ring-confirmation.tsv)
