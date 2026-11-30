@@ -1,6 +1,6 @@
 # RFC 0068: Confirm the TK32 match update measurements
 
-- Status: Confirmation and pooled speed gates passed
+- Status: Accepted after full enwik9 verification
 - Date: 2026-11-30
 - Scope: Benchmark confirmation
 - Format change: None
@@ -25,7 +25,7 @@ The repeat passes every gate. The summed medians fall 2.183%
 on reymont and 5.750% on enwik9. The pooled median sum falls
 3.327% on reymont and 8.080% on enwik9. All four pooled
 medians improve. All 96 decodes restore exactly. The original
-and repeat artifact and binary digests match. Advance to full
-enwik9 verification.
+and repeat artifact and binary digests match. The full enwik9
+stream also restores exactly. Retain the RFC 0067 match update.
 
 [Experiment report](../../research/experiments/2026-11-30-tk32-match-update-path.md)

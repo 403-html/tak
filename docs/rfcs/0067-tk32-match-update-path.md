@@ -1,6 +1,6 @@
 # RFC 0067: Skip literal bookkeeping during copied matches
 
-- Status: Initial paired screen misses the per-stream gate
+- Status: Accepted after full enwik9 verification
 - Date: 2026-11-30
 - Scope: Shared streaming decoder
 - Format change: None
@@ -29,5 +29,11 @@ The sum of decode medians falls 6.597% on reymont and 8.614%
 on the enwik9 window. The 64-probe enwik9 stream is 2.48%
 slower, exceeding the 2% cap. All 48 decodes restore exactly
 and the candidate reproduces all four streams.
+
+## Full enwik9 verification
+
+The candidate decodes and compares all 1,000,000,000 bytes
+from the frozen 237,012,080-byte stream in 265.837 s,
+with 114,156 KiB peak process RSS. Retain the dedicated match update.
 
 [Experiment report](../../research/experiments/2026-11-30-tk32-match-update-path.md)

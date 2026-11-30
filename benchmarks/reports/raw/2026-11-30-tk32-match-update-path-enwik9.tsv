@@ -1,0 +1,2 @@
+file	input_sha256	input_bytes	profile	artifact_bytes	artifact_sha256	decode_compare_seconds	decode_compare_rss_kib	exact
+enwik9	159b85351e5f76e60cbe32e04c677847a9ecba3adc79addab6f4c6c7aa3744bc	1000000000	wide-chain	237012080	0263cad6437b8937cfbe6cd03ec7ae55c13e1f962636ef7acc48de3e9b0c9ab9	265.837405774	114156	true

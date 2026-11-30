@@ -62,3 +62,18 @@ and 5.750% on enwik9. The pooled reductions are 3.327% and
 restore byte for byte. Encoder speed was not measured.
 
 - [Confirmation raw trials](../../benchmarks/reports/raw/2026-11-30-tk32-match-update-path-confirmation.tsv)
+
+## Full enwik9 verification
+
+The full artifact and input match the RFC 0055 digests. The
+candidate decodes and compares every one of the 1,000,000,000
+bytes using the existing output limit and CRC. Decode and
+comparison take 265.837 s (3.762 MB/s)
+with 114,156 KiB peak process RSS. The previous recorded
+verification took 301.008 s. Each full-file timing is a
+single run. Use the paired window medians for comparative timing.
+
+The 237,012,080-byte artifact is 21,337,884 bytes above
+xz -9 and 40,012,080 bytes above the 197 MB M2 ceiling.
+
+- [Full frozen-stream result](../../benchmarks/reports/raw/2026-11-30-tk32-match-update-path-enwik9.tsv)
