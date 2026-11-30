@@ -3512,9 +3512,18 @@ impl<R: Read> StreamRangeDecoder<R> {
     }
 
     fn decode_bit(&mut self) -> Result<bool, LzStreamError> {
-        let scaled = self.scaled(2)?;
-        self.advance(scaled, scaled + 1, 2)?;
-        Ok(scaled != 0)
+        if self.code < self.low || self.code > self.high {
+            return Err(LzError::InvalidPayload.into());
+        }
+        let midpoint = self.low + (self.high - self.low + 1) / 2;
+        let bit = self.code >= midpoint;
+        if bit {
+            self.low = midpoint;
+        } else {
+            self.high = midpoint - 1;
+        }
+        self.renormalize()?;
+        Ok(bit)
     }
 }
 
@@ -3697,6 +3706,35 @@ impl Crc32 {
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
+
+    #[test]
+    fn direct_bit_split_matches_generic_interval_update() {
+        use super::StreamRangeDecoder;
+
+        for (low, high) in [
+            (0, super::RANGE_MAX),
+            (1, 8),
+            (1, 9),
+            (13, 13),
+            (0x3fff_ffff, 0x8000_0001),
+        ] {
+            let split = low + (high - low + 1) / 2;
+            for code in [low, split.saturating_sub(1).max(low), split, high] {
+                let mut generic = StreamRangeDecoder::new(&[0_u8; 16][..]).unwrap();
+                (generic.low, generic.high, generic.code) = (low, high, code);
+                let mut direct = StreamRangeDecoder::new(&[0_u8; 16][..]).unwrap();
+                (direct.low, direct.high, direct.code) = (low, high, code);
+
+                let bit = generic.scaled(2).unwrap();
+                generic.advance(bit, bit + 1, 2).unwrap();
+                assert_eq!(direct.decode_bit().unwrap(), bit != 0);
+                assert_eq!(
+                    (direct.low, direct.high, direct.code),
+                    (generic.low, generic.high, generic.code),
+                );
+            }
+        }
+    }
 
     use super::{
         Block, EXPERT_DIVISORS, EXPERTS, IntegerExpertMixture, LzError, coalesce_same_distance,
