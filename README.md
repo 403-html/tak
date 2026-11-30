@@ -4,7 +4,7 @@
 
 TAK is an experimental, lossless compression project written in Rust. It explores classical and **tensor-network-based** compression methods, with a focus on compression ratio, speed, and memory efficiency.
 
-TAK beats gzip -9 on Calgary and enwik9 and beats Zstandard-19 on Calgary.
+TAK beats xz -9, Zstandard-19, and gzip -9 on independent Calgary files. It also beats gzip -9 on enwik9.
 
 **Status**: _Experimental_. The best-performing model is not yet integrated into the main CLI. Formats are unstable and should not be used for long-term storage.
 
@@ -14,15 +14,16 @@ TAK beats gzip -9 on Calgary and enwik9 and beats Zstandard-19 on Calgary.
 
 | Compressor | Compressed bytes |
 |---|---:|
-| xz -9 | 885,860 |
-| **TAK** | **888,446** |
+| **TAK** | **873,045** |
+| xz -9 (1 thread) | 885,716 |
 | Zstandard -19 | 921,073 |
 | gzip -9 | 1,059,335 |
 
-The RFC 0053 selection is 2,586 bytes above xz. Every trial restored exactly.
-The single-run search encoded at 0.034 MB/s with 156,600 KiB peak RSS.
-The selected streams decoded at 1.171 MB/s with 48,680 KiB peak RSS.
-[Benchmark results](research/experiments/2026-11-29-combined-tk32-selection.md)
+The RFC 0054 selection is 12,671 bytes below single-threaded xz -9.
+Every trial restored exactly. The single-run search encoded at 0.020 MB/s
+with 160,704 KiB peak RSS. Selected streams decoded at 1.097 MB/s with
+48,672 KiB peak RSS.
+[Benchmark results](research/experiments/2026-11-30-raster-column-scan.md)
 
 ### enwik9 (1 GB)
 
