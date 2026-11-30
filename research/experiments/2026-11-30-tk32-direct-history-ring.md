@@ -73,3 +73,22 @@ before reading and keep the output and model operations
 from the control.
 
 - [Confirmation paired trials](../../benchmarks/reports/raw/2026-11-30-tk32-direct-history-ring-confirmation.tsv)
+
+## CPU-time diagnostic
+
+Re-run the 64-probe enwik9 window with CPU time enabled in
+the paired runner. Use the same two binaries and artifact,
+one warm-up per arm, and five measured pairs. This follow-up
+measures timing behavior after the rejection.
+
+| Arm | Median elapsed s | Median MB/s | Median child CPU s | Elapsed range s | Peak KiB |
+|---|---:|---:|---:|---:|---:|
+| Control | 2.642 | 3.175 | 2.656 | 2.525–2.888 | 50,140 |
+| Direct ring | 2.714 | 3.091 | 2.738 | 2.537–3.523 | 50,212 |
+
+Child CPU time sums user and system time for the shell,
+decoder, and byte comparator. The pipeline can use more
+than one CPU at once. In these runs, the elapsed and CPU
+medians both favor the control. All 12 comparisons pass.
+
+- [Raw elapsed and CPU-time trials](../../benchmarks/reports/raw/2026-11-30-tk32-direct-history-ring-cpu-time.tsv)
