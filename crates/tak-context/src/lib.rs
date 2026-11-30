@@ -253,7 +253,7 @@ pub struct Order2NormalizedModel {
 /// A bounded exact-suffix match predictor over normalized order-2.
 pub struct Match8Model {
     baseline: Order2NormalizedModel,
-    table: Vec<MatchEntry>,
+    table: Vec<u64>,
     history: u64,
     seen: u8,
     bonus_divisor: NonZeroU32,
@@ -262,13 +262,10 @@ pub struct Match8Model {
 const MATCH_TABLE_BITS: u32 = 20;
 const MATCH_TABLE_LEN: usize = 1 << MATCH_TABLE_BITS;
 const MATCH_HASH_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
-
-#[derive(Clone, Copy, Default)]
-struct MatchEntry {
-    key: u64,
-    continuation: u8,
-    occupied: bool,
-}
+const MATCH_TAG_BITS: u32 = u64::BITS - MATCH_TABLE_BITS;
+const MATCH_TAG_MASK: u64 = (1 << MATCH_TAG_BITS) - 1;
+const MATCH_OCCUPIED: u64 = 1 << 55;
+const MATCH_CONTINUATION_SHIFT: u32 = 56;
 
 impl Match8Model {
     /// Creates the fixed RFC 0009 model.
@@ -282,16 +279,19 @@ impl Match8Model {
     pub fn with_bonus_divisor(bonus_divisor: NonZeroU32) -> Self {
         Self {
             baseline: Order2NormalizedModel::new(NonZeroU16::new(4).unwrap_or(NonZeroU16::MIN)),
-            table: vec![MatchEntry::default(); MATCH_TABLE_LEN],
+            table: vec![0; MATCH_TABLE_LEN],
             history: 0,
             seen: 0,
             bonus_divisor,
         }
     }
 
-    fn index(key: u64) -> usize {
-        let index = key.wrapping_mul(MATCH_HASH_MULTIPLIER) >> (64 - MATCH_TABLE_BITS);
-        usize::try_from(index).expect("20-bit index fits usize")
+    fn slot_and_tag(key: u64) -> (usize, u64) {
+        // Multiplication by an odd number is bijective modulo 2^64.
+        // The slot and tag together identify the original key exactly.
+        let hash = key.wrapping_mul(MATCH_HASH_MULTIPLIER);
+        let index = usize::try_from(hash >> MATCH_TAG_BITS).expect("20-bit index fits usize");
+        (index, hash & MATCH_TAG_MASK)
     }
 
     /// Returns the current exact-match prediction, if its key is present.
@@ -300,8 +300,10 @@ impl Match8Model {
         if self.seen < 8 {
             return None;
         }
-        let entry = self.table[Self::index(self.history)];
-        (entry.occupied && entry.key == self.history).then_some(entry.continuation)
+        let (index, tag) = Self::slot_and_tag(self.history);
+        let entry = self.table[index];
+        (entry & (MATCH_OCCUPIED | MATCH_TAG_MASK) == MATCH_OCCUPIED | tag)
+            .then_some(entry.to_be_bytes()[0])
     }
 
     /// Returns the RFC 0006 baseline range before the exact-match bonus.
@@ -331,11 +333,9 @@ impl Match8Model {
 
     fn record_continuation(&mut self, symbol: u8) {
         if self.seen >= 8 {
-            self.table[Self::index(self.history)] = MatchEntry {
-                key: self.history,
-                continuation: symbol,
-                occupied: true,
-            };
+            let (index, tag) = Self::slot_and_tag(self.history);
+            self.table[index] =
+                MATCH_OCCUPIED | tag | (u64::from(symbol) << MATCH_CONTINUATION_SHIFT);
         }
         self.history = (self.history << 8) | u64::from(symbol);
         self.seen = self.seen.saturating_add(1).min(8);
@@ -1042,20 +1042,27 @@ mod tests {
     #[test]
     fn bounded_match_collision_replaces_the_slot() {
         let first_key = 0_u64;
-        let index = Match8Model::index(first_key);
         // This is the multiplicative inverse of MATCH_HASH_MULTIPLIER modulo
         // 2^64. Its hash product is one, so its high 20 bits equal key zero.
         let second_key = 0xf1de_83e1_9937_733d;
-        assert_eq!(Match8Model::index(second_key), index);
+        assert_eq!(
+            Match8Model::slot_and_tag(first_key).0,
+            Match8Model::slot_and_tag(second_key).0
+        );
         let mut model = Match8Model::new();
         model.seen = 8;
         model.history = first_key;
-        model.update(b'a');
-        assert_eq!(model.table[index].key, first_key);
+        assert_eq!(model.match_prediction(), None);
+        model.update(0);
+        model.history = first_key;
+        assert_eq!(model.match_prediction(), Some(0));
         model.history = second_key;
-        model.update(b'b');
-        assert_eq!(model.table[index].key, second_key);
-        assert_eq!(model.table[index].continuation, b'b');
+        assert_eq!(model.match_prediction(), None);
+        model.update(u8::MAX);
+        model.history = second_key;
+        assert_eq!(model.match_prediction(), Some(u8::MAX));
+        model.history = first_key;
+        assert_eq!(model.match_prediction(), None);
     }
 
     #[test]
