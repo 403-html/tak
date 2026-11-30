@@ -21,21 +21,25 @@ for symbols, category in (
     CLASSES[list(symbols)] = category
 
 
-def observations(path):
+def window(path):
     with path.open("rb") as stream:
         data = stream.read(INPUT_BYTES)
     if len(data) != INPUT_BYTES:
         raise ValueError(f"need a complete 1 MiB window from {path}")
     raw = np.frombuffer(data, dtype=np.uint8)
-    classes = CLASSES[raw]
     markers = np.where(raw == ord("<"), 1, np.where(raw == ord(">"), 2, 0))
     latest = np.maximum.accumulate(np.where(markers, np.arange(1, len(raw) + 1), 0))
-    state = np.r_[0, markers][latest[:-9]]
+    return raw, np.r_[0, markers][latest[:-9]], sha256(data).hexdigest()
+
+
+def observations(path):
+    raw, state, digest = window(path)
+    classes = CLASSES[raw]
     target = classes[9:]
     contexts = (state, classes[5:-4], classes[7:-2], classes[8:-1], target)
     joint = np.bincount(np.ravel_multi_index(contexts, MODES), minlength=np.prod(MODES))
     bigram = np.bincount(raw[8:-1].astype(np.int64) * 4 + target, minlength=256 * 4)
-    return joint.reshape(MODES), bigram.reshape(256, 4), sha256(data).hexdigest()
+    return joint.reshape(MODES), bigram.reshape(256, 4), digest
 
 
 def normalize(values):
