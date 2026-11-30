@@ -1,0 +1,2 @@
+method	input_bytes	input_sha256	artifact_bytes	artifact_sha256	encode_wall_s	encode_rss_kib	encode_user_s	encode_system_s	decode_compare_wall_s	decode_compare_rss_kib	decode_compare_user_s	decode_compare_system_s	exact
+zstd-19	1000000000	159b85351e5f76e60cbe32e04c677847a9ecba3adc79addab6f4c6c7aa3744bc	235328939	deae0fbf5ddeb283d9f73c294688f5367e6b9b5252c2c56118939e55b99032a0	1117.429100325	234496	1054.754673	2.582211	5.508996772	12160	2.653696	2.620720	true
