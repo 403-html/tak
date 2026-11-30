@@ -12,6 +12,7 @@ struct Row {
     key: u64,
     counts: [u16; 256],
     groups: [u16; 16],
+    occupied: u16,
     total: u16,
     distinct: u16,
     singletons: u16,
@@ -22,6 +23,7 @@ impl Row {
         key: 0,
         counts: [0; 256],
         groups: [0; 16],
+        occupied: 0,
         total: 0,
         distinct: 0,
         singletons: 0,
@@ -29,11 +31,11 @@ impl Row {
 
     fn update(&mut self, key: u64, byte: u8) {
         if self.key != key {
-            for (total, counts) in self.groups.iter_mut().zip(self.counts.chunks_exact_mut(16)) {
-                if *total != 0 {
-                    counts.fill(0);
-                    *total = 0;
-                }
+            while self.occupied != 0 {
+                let group = self.occupied.trailing_zeros() as usize;
+                self.occupied &= self.occupied - 1;
+                self.groups[group] = 0;
+                self.counts[group * 16..(group + 1) * 16].fill(0);
             }
             self.key = key;
             self.total = 0;
@@ -45,9 +47,13 @@ impl Row {
             self.distinct = 0;
             self.singletons = 0;
             self.groups.fill(0);
+            self.occupied = 0;
             for (index, count) in self.counts.iter_mut().enumerate() {
                 *count /= 2;
                 self.groups[index / 16] += *count;
+                if *count != 0 {
+                    self.occupied |= 1 << (index / 16);
+                }
                 self.total += *count;
                 self.distinct += u16::from(*count != 0);
                 self.singletons += u16::from(*count == 1);
@@ -63,7 +69,9 @@ impl Row {
             _ => {}
         }
         *count += 1;
-        self.groups[usize::from(byte) / 16] += 1;
+        let group = usize::from(byte) / 16;
+        self.occupied |= 1 << group;
+        self.groups[group] += 1;
         self.total += 1;
     }
 
@@ -368,6 +376,7 @@ mod tests {
         assert_eq!((row.total, row.distinct, row.singletons), (1, 1, 1));
         assert_eq!(row.counts[1], 0);
         assert_eq!(row.counts[3], 1);
+        assert_eq!(row.occupied, 1);
     }
 
     #[test]
@@ -381,6 +390,7 @@ mod tests {
         expected.update(2, 64);
         assert_eq!(row.counts, expected.counts);
         assert_eq!(row.groups, expected.groups);
+        assert_eq!(row.occupied, expected.occupied);
         assert_eq!((row.total, row.distinct, row.singletons), (1, 1, 1));
     }
 }
