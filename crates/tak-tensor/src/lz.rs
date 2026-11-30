@@ -538,6 +538,18 @@ pub fn encode_lz_variable_order_deep_chain_stream(
     encode_variable_order_with_prices(input, output, priced::ParseProfile::DeepMatchChain)
 }
 
+/// Encodes TK32 with the 8 MiB match chain from RFC 0055.
+///
+/// # Errors
+///
+/// Uses the same input and I/O limits as RFC 0032.
+pub fn encode_lz_variable_order_wide_chain_stream(
+    input: impl Read + Seek,
+    output: impl Write + Seek,
+) -> Result<LzEncodeStats, LzStreamError> {
+    encode_variable_order_with_prices(input, output, priced::ParseProfile::WideMatchChain)
+}
+
 fn encode_variable_order_with_prices(
     mut input: impl Read + Seek,
     mut output: impl Write + Seek,
