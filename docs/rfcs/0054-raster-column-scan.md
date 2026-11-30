@@ -1,7 +1,7 @@
 # RFC 0054: Group packed raster columns for TK32
 
-- Status: Screening
-- Date: 2026-11-29
+- Status: Retained for independent-file research selection
+- Date: 2026-11-30
 - Scope: Research transform around TK32
 
 ## 1. Hypothesis
@@ -98,5 +98,15 @@ the physical .xz and TAK trial streams without decoder programs.
 Record SHA-256, wall time, process peak RSS, and exact restoration
 for both methods. Use the independent Canterbury split from
 RFC 0053 to check transfer outside the fax images.
+
+## 6. Full-corpus result
+
+The automatic selection produces 873,045 bytes on Calgary and
+559,757 bytes on independent Canterbury. Only Calgary pic
+selects the new mode. The full Calgary aggregate is 12,671 bytes
+below the matched single-threaded xz -9 result. All corpus trials
+restore exactly. The experiment retains the selection and stops
+at the Calgary target. The raster hypothesis has no observed
+application to the text files in this screen.
 
 [Experiment report](../../research/experiments/2026-11-30-raster-column-scan.md)
