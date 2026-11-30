@@ -66,6 +66,10 @@ the five-run medians and measured peak RSS. Run the candidate first on
 even repetitions and the control first on odd repetitions. Both binaries
 may be the same for a timing variation check. Time encodes separately.
 
+The runner records child user and system CPU seconds alongside elapsed
+time. CPU time covers the shell, decoder, and byte comparison. Use it to
+diagnose elapsed-time variation. Calculate throughput from elapsed time.
+
 ## Initial comparisons
 
 Record `gzip -9`, `xz -9`, available Zstandard levels, and every TAK method.
