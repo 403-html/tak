@@ -707,8 +707,20 @@ impl<R: Read + Seek> PricedInput for WindowInput<R> {
     }
 
     fn key(&mut self, position: usize) -> Result<Option<u64>, LzStreamError> {
-        if self.len - position < MIN_MATCH {
+        let Some(end) = position
+            .checked_add(MIN_MATCH)
+            .filter(|&end| end <= self.len)
+        else {
             return Ok(None);
+        };
+        self.ensure(end)?;
+        let offset = position & self.ring_mask;
+        if self.in_ring(position) {
+            if let Some(bytes) = self.ring.get(offset..offset + MIN_MATCH) {
+                return Ok(Some(u64::from_be_bytes(
+                    bytes.try_into().expect("key has eight bytes"),
+                )));
+            }
         }
         let mut key = 0;
         for offset in 0..MIN_MATCH {
@@ -1322,6 +1334,21 @@ mod tests {
                 state.to_le_bytes()[0]
             })
             .collect()
+    }
+
+    #[test]
+    fn streaming_key_covers_contiguous_wrapped_and_evicted_bytes() {
+        use super::WindowInput;
+
+        let input = noise(600, 17);
+        let mut window = WindowInput::new(Cursor::new(&input), input.len(), 256);
+        let mut reference = SliceInput(&input);
+        for position in [0, 24, 253, 530, 253, 593] {
+            assert_eq!(
+                window.key(position).unwrap(),
+                reference.key(position).unwrap()
+            );
+        }
     }
 
     #[test]
