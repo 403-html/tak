@@ -29,7 +29,16 @@ impl Row {
 
     fn update(&mut self, key: u64, byte: u8) {
         if self.key != key {
-            *self = Self { key, ..Self::EMPTY };
+            for (total, counts) in self.groups.iter_mut().zip(self.counts.chunks_exact_mut(16)) {
+                if *total != 0 {
+                    counts.fill(0);
+                    *total = 0;
+                }
+            }
+            self.key = key;
+            self.total = 0;
+            self.distinct = 0;
+            self.singletons = 0;
         }
         if self.total == 4_096 {
             self.total = 0;
@@ -359,5 +368,19 @@ mod tests {
         assert_eq!((row.total, row.distinct, row.singletons), (1, 1, 1));
         assert_eq!(row.counts[1], 0);
         assert_eq!(row.counts[3], 1);
+    }
+
+    #[test]
+    fn replacing_context_clears_populated_groups() {
+        let mut row = Row::EMPTY;
+        for byte in [0, 16, 127, 255] {
+            row.update(1, byte);
+        }
+        row.update(2, 64);
+        let mut expected = Row::EMPTY;
+        expected.update(2, 64);
+        assert_eq!(row.counts, expected.counts);
+        assert_eq!(row.groups, expected.groups);
+        assert_eq!((row.total, row.distinct, row.singletons), (1, 1, 1));
     }
 }

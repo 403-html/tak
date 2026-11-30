@@ -11,6 +11,10 @@ formats, experiments, benchmarks, or specifications.
 4. Keep decoding deterministic, bounded, portable, and independent of services.
 5. Keep replaceable modules simple. Do not add speculative abstractions.
 
+Set a strict search budget for general-purpose encoder profiles and
+prioritize decode speed. Maximum-compression profiles may spend more
+time searching. Prefer a common validated decoder for both profiles.
+
 Tensor networks are a research direction, not a required product feature. Do
 not describe a tensor result as an improvement until complete artifacts beat
 the relevant classical control under the same method.
@@ -76,6 +80,8 @@ proportion to each change. Cross-platform behavior must remain covered by CI.
 - Record the commit, input digest, input size, CPU, OS, compiler, tool versions,
   thread count, memory limit, exact command, and repetition count.
 - Use complete physical stream or artifact sizes.
+- Report candidate search time separately from the time to encode the
+  selected streams.
 - Run a warm-up and at least five measured repetitions for publishable results.
 - Verify every decompressed output byte for byte.
 - Use Pareto plots for size versus compression speed, decompression speed, and

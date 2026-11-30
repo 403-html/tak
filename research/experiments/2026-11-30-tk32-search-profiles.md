@@ -56,3 +56,40 @@ and one codec thread.
 - [Calgary and Silesia trials](../../benchmarks/reports/raw/2026-11-30-tk32-search-profiles.tsv)
 - [Recorded enwik9 general candidate](../../benchmarks/reports/raw/2026-11-29-combined-tk32-selection-enwik9.tsv)
 - [Recorded enwik9 maximum profile](../../benchmarks/reports/raw/2026-11-30-wider-tk32-match-chain-enwik9.tsv)
+
+## Shared decoder screen
+
+The original decoder clears every counter when a context is replaced.
+The candidate clears only groups with nonzero totals. A group's total
+is the sum of its 16 nonnegative counters. Skipping a zero group leaves
+the model state equivalent.
+
+| Input and profile | Complete bytes | Control median s | Control MB/s | Control peak KiB | Candidate median s | Candidate MB/s | Candidate peak KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| reymont, 16 positions | 1,363,213 | 2.234 | 2.967 | 60,012 | 1.994 | 3.324 | 60,016 |
+| reymont, 64 positions | 1,335,740 | 2.091 | 3.170 | 59,908 | 1.776 | 3.731 | 60,016 |
+| enwik9 window, 16 positions | 2,376,688 | 3.572 | 2.348 | 50,284 | 2.864 | 2.929 | 50,224 |
+| enwik9 window, 64 positions | 2,358,044 | 3.505 | 2.393 | 50,284 | 2.787 | 3.010 | 50,156 |
+
+The sum of medians improves by 12.8% on reymont and 20.2%
+on the enwik9 window. All 48 runs, including warm-ups, restore
+exactly. The candidate encoders also reproduce all four frozen
+streams byte for byte. The decoder needs the same model and
+history capacity for both profiles.
+
+Build the original binary at `5ad32eb` and the candidate from
+RFC 0056. Use the original binary to encode the reymont input
+and the 8 MiB window starting at byte 124999680 in enwik9.
+Use both encoder commands listed above for each input. For each
+frozen stream, run both decoders using the command below. Use
+`measure.py` to record the time and peak process RSS of the entire
+decode and comparison pipeline. Run one warm-up and five timed
+repetitions per decoder. Run the candidate first for repetitions
+0, 2, and 4, and the control first for repetitions 1, 3, and 5.
+Report median time and maximum measured RSS with warm-ups excluded.
+
+```console
+bash -o pipefail -c '"$1" decode-variable-order "$2" - --max-output "$3" | cmp "$4" -' tak DECODER ARTIFACT INPUT_BYTES INPUT
+```
+
+- [Paired decoder trials](../../benchmarks/reports/raw/2026-11-30-tk32-shared-decoder-screen.tsv)

@@ -43,3 +43,30 @@ passes the remaining checks. Keep both existing research
 commands available for controlled comparisons.
 
 [Experiment report](../../research/experiments/2026-11-30-tk32-search-profiles.md)
+
+## 4. Shared decoder screening
+
+Test whether clearing only populated groups when a variable-order row
+is replaced speeds decoding either profile. A group contains 16
+nonnegative counts. Its total can be zero only if each count is zero.
+This changes which zero writes the model performs and leaves every
+frequency, integer range, and bitstream field equivalent.
+
+Freeze both profile artifacts on reymont and the first 8 MiB RFC 0055
+enwik9 window with the original build. Measure the original and
+candidate decoders on those same streams with one warm-up and five
+paired repetitions per stream. Alternate order. Include streaming
+comparison in measured time and verify every output. Require candidate
+encoders to reproduce the frozen streams byte for byte.
+
+Accept only if peak RSS stays below 1 GiB, each input's sum of median
+decode times improves by at least 3%, and no individual profile's
+median is more than 2% slower. Verify the full retained enwik9 stream
+with the candidate decoder if the screen passes.
+
+## 5. Shared decoder screen result
+
+The candidate reduces the sum of median decode times by 12.8% on
+reymont and 20.2% on the enwik9 window. Each profile improves.
+Every decode restores exactly and the candidate encoders reproduce
+the frozen streams byte for byte. Advance to full enwik9 decoding.
