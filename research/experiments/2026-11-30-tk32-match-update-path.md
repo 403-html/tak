@@ -40,3 +40,25 @@ RAM, 8 GiB cgroup limit, Rust 1.85.0, Python 3.12.14,
 and one codec thread.
 
 - [Initial raw trials and binary digests](../../benchmarks/reports/raw/2026-11-30-tk32-match-update-path-initial.tsv)
+
+## Confirmation and pooled timing
+
+[RFC 0068](../../docs/rfcs/0068-confirm-tk32-match-update.md)
+repeats the same screen with the frozen binaries and artifacts.
+The 64-probe enwik9 regression does not repeat. Both encoders
+again reproduce their streams. The table pools ten measured
+runs per decoder and artifact, excluding both warm-up rounds.
+
+| Input and profile | Complete bytes | Control median s | Control MB/s | Control peak KiB | Candidate median s | Candidate MB/s | Candidate peak KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| reymont, 16 probes | 1,363,213 | 1.914 | 3.462 | 59,884 | 1.827 | 3.628 | 59,884 |
+| reymont, 64 probes | 1,335,740 | 1.762 | 3.761 | 60,012 | 1.727 | 3.837 | 59,956 |
+| enwik9 window, 16 probes | 2,376,688 | 2.950 | 2.844 | 50,156 | 2.638 | 3.180 | 50,284 |
+| enwik9 window, 64 probes | 2,358,044 | 2.891 | 2.902 | 50,284 | 2.731 | 3.072 | 50,220 |
+
+Repeat-only summed median reductions are 2.183% on reymont
+and 5.750% on enwik9. The pooled reductions are 3.327% and
+8.080%, respectively. Both evaluations pass. All 96 decodes
+restore byte for byte. Encoder speed was not measured.
+
+- [Confirmation raw trials](../../benchmarks/reports/raw/2026-11-30-tk32-match-update-path-confirmation.tsv)
