@@ -1,6 +1,6 @@
 # RFC 0080: Decode the TWD2 payload in place
 
-- Status: Paired decode gate passed
+- Status: Accepted after full enwik9 verification
 - Date: 2026-11-30
 - Scope: Research decoder I/O
 - Format change: None
@@ -30,5 +30,13 @@ direct decode creates no payload copy. Verify the full frozen
 All 24 decodes restore exactly. The sum of median times
 falls from 5.248 s to 5.187 s. Direct decode uses no
 payload copy and meets the memory and time gates.
+
+## Full enwik9 verification
+
+The existing 232,193,874-byte artifact restores all
+1,000,000,000 bytes exactly with 53,022,720 free bytes
+on the scratch filesystem. The copy-based path requires
+232,191,872 bytes for the embedded stream alone.
+Direct decoding is the default.
 
 [Experiment report](../../research/experiments/2026-11-30-twd2-seekable-payload.md)

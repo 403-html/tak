@@ -40,3 +40,21 @@ quota, 10,207,480 KiB visible RAM, and an 8 GiB cgroup limit.
 Rust 1.85.0, Python 3.12.14, one codec thread, pinned to CPU 1.
 
 - [Raw paired results](../../benchmarks/reports/raw/2026-11-30-twd2-seekable-payload-screen.tsv)
+
+## Full enwik9 verification
+
+The 232,193,874-byte RFC 0079 wrapper reproduces its original
+SHA-256. The direct decoder restores all 1,000,000,000 bytes
+exactly in 276.430 s (3.618 MB/s) with
+107,468 KiB peak process RSS. The original, dictionary,
+and TK32 checks remain in the decode pipeline. The physical
+artifact still beats Zstandard -19 by 3,135,065 bytes and
+is 16,519,678 bytes above xz -9.
+
+The old path needs 232,191,872 bytes for the scratch copy.
+The scratch filesystem has 53,022,720 bytes free before
+the run and 52,989,952 bytes after it. Use the paired
+screen for comparative timing. The full run is a single
+direct decode and byte comparison.
+
+- [Raw full decode](../../benchmarks/reports/raw/2026-11-30-twd2-seekable-payload-enwik9.tsv)

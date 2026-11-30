@@ -35,12 +35,12 @@ Selected streams decoded at 1.097 MB/s with 48,672 KiB peak RSS.
 | gzip -9 | 322.59 MB |
 
 The RFC 0079 word dictionary and TK32 encode ran at 0.64 MB/s with
-277,452 KiB peak process RSS. The decoder restored and compared every byte
-at 3.95 MB/s with 107,472 KiB peak process RSS. The complete
+277,452 KiB peak process RSS. The RFC 0080 decoder restored and compared
+every byte at 3.62 MB/s with 107,468 KiB peak process RSS. The complete
 artifact is 3,135,065 bytes below Zstandard -19, 16,519,678 bytes above
 xz -9, and 35,193,874 bytes above M2.
 
-[Benchmark results](research/experiments/2026-11-30-tk32-word-dictionary.md)
+[Benchmark results](research/experiments/2026-11-30-tk32-word-dictionary.md) · [Direct decoder](research/experiments/2026-11-30-twd2-seekable-payload.md)
 
 ## Build
 

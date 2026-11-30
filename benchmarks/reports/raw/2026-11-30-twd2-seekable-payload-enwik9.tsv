@@ -1,0 +1,2 @@
+file	input_bytes	input_sha256	artifact_bytes	artifact_sha256	mode	repetition	decode_compare_seconds	peak_rss_kib	user_seconds	system_seconds	exact
+enwik9	1000000000	159b85351e5f76e60cbe32e04c677847a9ecba3adc79addab6f4c6c7aa3744bc	232193874	cb429d7ead23c96c87c516a1d31e447368fd0d481bf3f1184609510e39a3df7a	direct	0	276.430182264	107468	273.251860	2.754331	true
