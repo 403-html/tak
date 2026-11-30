@@ -1,5 +1,5 @@
 use std::fs::{File, OpenOptions};
-use std::io::{BufWriter, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::{env, process::ExitCode};
 
@@ -57,6 +57,13 @@ fn run() -> Result<(), String> {
                 .map_err(|_| "max-output must be a nonnegative integer")?;
             decode_phase(input, output, limit)
         }
+        [command, input, output, option, limit, offset_option, offset]
+            if command == "decode-variable-order" && option == "--max-output" && offset_option == "--offset" =>
+        {
+            let limit = limit.parse::<u64>().map_err(|_| "invalid output limit")?;
+            let offset = offset.parse::<u64>().map_err(|_| "invalid payload offset")?;
+            decode_variable_order_at(input, output, limit, offset)
+        }
         [command, input, output, option, limit]
             if matches!(command.as_str(), "decode-structural" | "decode-variable-order")
                 && option == "--max-output" =>
@@ -68,7 +75,7 @@ fn run() -> Result<(), String> {
         }
         _ => {
             Err(
-                "expected encode INPUT OUTPUT, encode-two INPUT OUTPUT, encode-priced INPUT OUTPUT, encode-priced-bounded INPUT OUTPUT, encode-phase INPUT OUTPUT, encode-structural INPUT OUTPUT, encode-variable-order[-repriced|-bucket-edges|-literal-run|-long-prefix|-shifted-anchor|-combined-search|-match-chain|-chain-shorter|-chain-price|-exact-runs|-deep-chain|-wide-chain] INPUT OUTPUT, decode INPUT OUTPUT --max-output BYTES, decode-phase INPUT OUTPUT --max-output BYTES, or decode-structural INPUT OUTPUT --max-output BYTES"
+                "expected encode INPUT OUTPUT, encode-two INPUT OUTPUT, encode-priced INPUT OUTPUT, encode-priced-bounded INPUT OUTPUT, encode-phase INPUT OUTPUT, encode-structural INPUT OUTPUT, encode-variable-order[-repriced|-bucket-edges|-literal-run|-long-prefix|-shifted-anchor|-combined-search|-match-chain|-chain-shorter|-chain-price|-exact-runs|-deep-chain|-wide-chain] INPUT OUTPUT, decode INPUT OUTPUT --max-output BYTES, decode-phase INPUT OUTPUT --max-output BYTES, decode-structural INPUT OUTPUT --max-output BYTES, or decode-variable-order INPUT OUTPUT --max-output BYTES [--offset BYTES]"
                     .to_owned(),
             )
         }
@@ -211,6 +218,74 @@ fn decode_structural(
     result.map(|_| ()).map_err(|error| error.to_string())
 }
 
+fn decode_variable_order_at(
+    input: &str,
+    output: &str,
+    limit: u64,
+    offset: u64,
+) -> Result<(), String> {
+    let file = File::open(input).map_err(|error| error.to_string())?;
+    let payload = ArtifactSuffix::new(file, offset).map_err(|error| error.to_string())?;
+    let result = if output == "-" {
+        decode_lz_variable_order_stream(payload, io::stdout().lock(), limit)
+    } else {
+        require_new_output(output)?;
+        decode_lz_variable_order_stream(payload, create_new(output)?, limit)
+    };
+    result.map(|_| ()).map_err(|error| error.to_string())
+}
+
+struct ArtifactSuffix<R> {
+    source: R,
+    offset: u64,
+    length: u64,
+    position: u64,
+}
+
+impl<R: Seek> ArtifactSuffix<R> {
+    fn new(mut source: R, offset: u64) -> io::Result<Self> {
+        let length = source
+            .seek(SeekFrom::End(0))?
+            .checked_sub(offset)
+            .ok_or_else(|| io::Error::other("payload offset exceeds file size"))?;
+        source.seek(SeekFrom::Start(offset))?;
+        Ok(Self {
+            source,
+            offset,
+            length,
+            position: 0,
+        })
+    }
+}
+
+impl<R: Read> Read for ArtifactSuffix<R> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let available = self.length.saturating_sub(self.position);
+        let limit = usize::try_from(available)
+            .unwrap_or(usize::MAX)
+            .min(out.len());
+        let count = self.source.read(&mut out[..limit])?;
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl<R: Seek> Seek for ArtifactSuffix<R> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        let logical = match position {
+            SeekFrom::Start(position) => Some(position),
+            SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
+            SeekFrom::End(delta) => self.length.checked_add_signed(delta),
+        };
+        let (logical, physical) = logical
+            .and_then(|logical| Some((logical, self.offset.checked_add(logical)?)))
+            .ok_or_else(|| io::Error::other("invalid payload seek"))?;
+        self.source.seek(SeekFrom::Start(physical))?;
+        self.position = logical;
+        Ok(logical)
+    }
+}
+
 fn require_new_output(path: &str) -> Result<(), String> {
     if Path::new(path).exists() {
         return Err("output already exists".to_owned());
@@ -225,4 +300,48 @@ fn create_new(path: &str) -> Result<BufWriter<File>, String> {
         .open(path)
         .map_err(|error| error.to_string())?;
     Ok(BufWriter::new(file))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ArtifactSuffix, Read, Seek, SeekFrom, decode_lz_variable_order_stream,
+        encode_lz_variable_order_stream,
+    };
+    use std::io::Cursor;
+
+    #[test]
+    fn embedded_extent_and_seeks_are_relative() {
+        let bytes = b"prefixpayload";
+        assert!(ArtifactSuffix::new(Cursor::new(bytes), 14).is_err());
+        let mut view = ArtifactSuffix::new(Cursor::new(bytes), 6).unwrap();
+        assert_eq!(view.seek(SeekFrom::End(0)).unwrap(), 7);
+        assert!(view.seek(SeekFrom::End(-8)).is_err());
+        assert!(view.seek(SeekFrom::Start(u64::MAX)).is_err());
+        assert_eq!(view.seek(SeekFrom::Current(-7)).unwrap(), 0);
+        let mut restored = Vec::new();
+        view.read_to_end(&mut restored).unwrap();
+        assert_eq!(restored, b"payload");
+    }
+
+    #[test]
+    fn embedded_tk32_uses_normal_length_and_stream_checks() {
+        let input = b"one two three one two three";
+        let mut inner = Cursor::new(Vec::new());
+        encode_lz_variable_order_stream(Cursor::new(input), &mut inner).unwrap();
+        let prefix = b"wrapper prefix";
+        let embedded = [prefix.as_slice(), inner.get_ref()].concat();
+        let suffix = || ArtifactSuffix::new(Cursor::new(&embedded), prefix.len() as u64).unwrap();
+        let limit = input.len() as u64;
+        let mut output = Vec::new();
+        decode_lz_variable_order_stream(suffix(), &mut output, limit).unwrap();
+        assert_eq!(output, input);
+        assert!(decode_lz_variable_order_stream(suffix(), Vec::new(), limit - 1).is_err());
+        let truncated = ArtifactSuffix::new(
+            Cursor::new(&embedded[..embedded.len() - 1]),
+            prefix.len() as u64,
+        )
+        .unwrap();
+        assert!(decode_lz_variable_order_stream(truncated, Vec::new(), limit).is_err());
+    }
 }
