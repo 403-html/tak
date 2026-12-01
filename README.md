@@ -10,6 +10,12 @@ bounded memory.
 format. The benchmark results below use separate research encoders. Keep the
 original files when trying the CLI.
 
+## enwik9 (1 GB)
+
+![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 229.78 MB between M1 and M2.](docs/enwik9-milestones.svg)
+
+<sub><strong>M1</strong> Smaller than gzip archives · <strong>M2</strong> Smaller than xz archives · <strong>M3</strong> Cut storage costs further · <strong>M4</strong> Approach specialist compressor sizes · <strong>M5</strong> Challenge the smallest archives</sub>
+
 ## Quick start
 
 Use Rust 1.85 or newer. Run the example from the repository root with a file
@@ -43,12 +49,6 @@ restored every byte exactly.
   0.837 MB/s with 274,752 KiB peak process RSS. Decode with byte comparison
   ran at 3.785 MB/s with 106,144 KiB peak process RSS.
   [enwik9 report](research/experiments/2026-12-01-twd7-larger-training-budget.md)
-
-### enwik9 (1 GB)
-
-![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 229.78 MB between M1 and M2.](docs/enwik9-milestones.svg)
-
-<sub><strong>M1</strong> Smaller than gzip archives · <strong>M2</strong> Smaller than xz archives · <strong>M3</strong> Cut storage costs further · <strong>M4</strong> Approach specialist compressor sizes · <strong>M5</strong> Challenge the smallest archives</sub>
 
 ## Research and development
 
