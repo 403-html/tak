@@ -34,3 +34,26 @@ during this single-run screen. The control was recorded separately.
 Treat timing as descriptive.
 
 [Raw screening rows](../../benchmarks/reports/raw/2026-12-01-twd9-dictionary-capacity-screen.tsv)
+
+## Full enwik9 verification
+
+| Banks | Complete bytes | Encode s | Encode MB/s | Encode peak process KiB | Decode and compare s | Decode and compare MB/s | Decode peak process KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 16 | 218,903,962 | 1407.308 | 0.711 | 280,004 | 417.973 | 2.392 | 108,192 |
+| 32 | 215,553,087 | 1358.612 | 0.736 | 281,872 | 254.689 | 3.926 | 109,728 |
+
+The complete 32-bank artifact changes size by -3,350,875 bytes
+relative to sixteen banks. It restores all 1,000,000,000 bytes
+exactly. Its complete size is -121,109 bytes relative
+to xz -9, -19,775,852 bytes relative to Zstandard -19,
+and +18,553,087 bytes relative to the nominal 197 MB M2
+threshold. The 5 MB band above xz ends at 220,674,196 bytes.
+The 32-bank candidate is -5,121,109 bytes relative
+to that bound.
+
+Each row measures one complete selected encode and one direct
+decode with byte comparison. The branches of the research search
+run separately. The two full candidates ran on distinct physical
+cores on the same host and overlapped. Treat timings as descriptive.
+
+[Raw full-corpus row](../../benchmarks/reports/raw/2026-12-01-twd9-dictionary-capacity-enwik9.tsv)

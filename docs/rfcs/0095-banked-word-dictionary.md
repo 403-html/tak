@@ -1,6 +1,6 @@
 # RFC 0095: Bank two-byte word dictionary codes
 
-- Status: Retained for maximum-compression research selection
+- Status: Verified on full enwik9 and superseded by RFC 0096
 - Date: 2026-12-01
 - Scope: Maximum-compression research
 - Format change: New research wrapper TWD9

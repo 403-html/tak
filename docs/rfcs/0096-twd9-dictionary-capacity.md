@@ -1,6 +1,6 @@
 # RFC 0096: Increase the TWD9 dictionary capacity
 
-- Status: Full enwik9 verification in progress
+- Status: Retained for maximum-compression research selection
 - Date: 2026-12-01
 - Scope: Maximum-compression encoder research
 - Format change: Add two permitted bank counts to the experimental TWD9 wrapper
@@ -35,3 +35,12 @@ windows. All eight streams restore exactly and meet the peak
 process RSS limit. Advance the 32-bank arm.
 
 [Experiment report](../../research/experiments/2026-12-01-twd9-dictionary-capacity.md)
+
+## Full enwik9 result
+
+The 32-bank artifact uses 215,553,087 bytes. It saves
+3,350,875 bytes against sixteen banks and 14,224,312
+bytes against RFC 0091. It is 121,109 bytes smaller than
+the measured xz -9 artifact. All 1,000,000,000 restored
+bytes match the original and peak process RSS stays below
+1 GiB in both directions. Retain 32 banks.

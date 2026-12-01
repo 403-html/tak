@@ -12,7 +12,7 @@ original files when trying the CLI.
 
 ## enwik9 (1 GB)
 
-![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 218.90 MB between M1 and M2.](docs/enwik9-milestones.svg)
+![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 215.55 MB between M1 and M2.](docs/enwik9-milestones.svg)
 
 <sub><strong>M1</strong> Smaller than gzip archives · <strong>M2</strong> Smaller than xz archives · <strong>M3</strong> Cut storage costs further · <strong>M4</strong> Approach specialist compressor sizes · <strong>M5</strong> Challenge the smallest archives</sub>
 
@@ -35,7 +35,7 @@ restored every byte exactly.
 
 | Compressor | Calgary bytes | enwik9 bytes |
 |---|---:|---:|
-| **TAK** | **873,045** | **218,903,962** |
+| **TAK** | **873,045** | **215,553,087** |
 | xz -9 | 885,716 | 215,674,196 |
 | Zstandard -19 | 921,073 | 235,328,939 |
 | gzip -9 | 1,059,335 | 322,591,988 |
@@ -44,11 +44,11 @@ restored every byte exactly.
   encodes took 7.174 s at 0.453 MB/s with 126,328 KiB peak RSS. The full search
   took 163.508 s. Decode ran at 1.097 MB/s with 48,672 KiB peak RSS.
   [Calgary report](research/experiments/2026-11-30-raster-column-scan.md)
-- **enwik9.** TAK uses 16,424,977 fewer bytes than Zstandard -19. It is
-  3,229,766 bytes above xz -9 and 21,903,962 bytes above M2. Encode ran at
-  0.711 MB/s with 280,004 KiB peak process RSS. Decode with byte comparison
-  ran at 2.392 MB/s with 108,192 KiB peak process RSS.
-  [enwik9 report](research/experiments/2026-12-01-banked-word-dictionary.md)
+- **enwik9.** TAK uses 19,775,852 fewer bytes than Zstandard -19. It is
+  121,109 bytes below xz -9 and 18,553,087 bytes above M2. Encode ran at
+  0.736 MB/s with 281,872 KiB peak process RSS. Decode with byte comparison
+  ran at 3.926 MB/s with 109,728 KiB peak process RSS.
+  [enwik9 report](research/experiments/2026-12-01-twd9-dictionary-capacity.md)
 
 ## Research and development
 
