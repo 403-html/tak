@@ -1,0 +1,75 @@
+--- a/benchmarks/runners/word_dictionary.py
++++ b/benchmarks/runners/word_dictionary.py
+@@ -230,7 +230,32 @@
+ def restore(source, output, length, expected_crc, words, *, compact=False, palette=SHORT_BYTES):
+-    if compact:
+-        markers = re.compile(b"[" + re.escape(palette + MARKER) + b"]")
+-        indices = {code: index for index, code in enumerate(palette)}
++    pattern = rb"\xff(?:.|\Z)"
++    if compact and palette:
++        pattern += b"|[" + re.escape(palette) + b"]"
++    tokens = re.compile(pattern, re.DOTALL)
++    short_words = dict(zip(palette, words)) if compact else {}
++    literal_bytes = tuple(bytes((byte,)) for byte in palette) if compact else ()
+     crc = 0
+     pending_marker = b""
++
++    def expand(match):
++        nonlocal pending_marker
++        start = match.start()
++        token = match.string[start]
++        if token != 255:
++            word = short_words.get(token)
++            if word is None:
++                raise ValueError("invalid short dictionary index")
++            return word
++        if match.end() == start + 1:
++            pending_marker = MARKER
++            return b""
++        code = match.string[start + 1]
++        if code == 255:
++            return MARKER
++        if code < len(literal_bytes):
++            return literal_bytes[code]
++        if code < len(words):
++            return words[code]
++        raise ValueError("invalid TWD2 dictionary index")
++
+     for block in blocks(source):
+@@ -238,35 +263,3 @@
+         pending_marker = b""
+-        restored = bytearray()
+-        start = 0
+-        while start < len(data):
+-            if compact:
+-                match = markers.search(data, start)
+-                marker = match.start() if match else -1
+-            else:
+-                marker = data.find(MARKER, start)
+-            if marker == -1:
+-                break
+-            restored.extend(data[start:marker])
+-            if compact and data[marker] != 255:
+-                index = indices[data[marker]]
+-                if index >= len(words):
+-                    raise ValueError("invalid short dictionary index")
+-                restored.extend(words[index])
+-                start = marker + 1
+-                continue
+-            if marker + 1 == len(data):
+-                pending_marker = MARKER
+-                start = len(data)
+-                break
+-            code = data[marker + 1]
+-            if code == 255:
+-                restored.extend(MARKER)
+-            elif compact and code < len(palette):
+-                restored.append(palette[code])
+-            elif code < len(words):
+-                restored.extend(words[code])
+-            else:
+-                raise ValueError("invalid TWD2 dictionary index")
+-            start = marker + 2
+-        restored.extend(data[start:])
++        restored = tokens.sub(expand, data)
+         length -= len(restored)
