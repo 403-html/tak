@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+from os import SEEK_END
 from pathlib import Path
 import re
 from shutil import copyfileobj
@@ -36,6 +37,25 @@ WORD = re.compile(rb"[A-Za-z]+")
 
 def blocks(source):
     while block := source.read(BLOCK_BYTES):
+        yield block
+
+
+def training_blocks(source, distributed):
+    budget = TRAIN_BYTES // BLOCK_BYTES
+    if distributed:
+        size = source.seek(0, SEEK_END)
+        count = (size + BLOCK_BYTES - 1) // BLOCK_BYTES
+        if count > budget:
+            for index in range(budget):
+                block = index * (count - 1) // (budget - 1)
+                source.seek(block * BLOCK_BYTES)
+                yield source.read(BLOCK_BYTES)
+            return
+        source.seek(0)
+    for _ in range(budget):
+        block = source.read(BLOCK_BYTES)
+        if not block:
+            break
         yield block
 
 
@@ -73,7 +93,7 @@ def choose_words(counts, short_slots, entry_limit=255):
 
 
 def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
-            compact=False, short_words=False, expanded=False, entry_limit=255, adaptive=False):
+            compact=False, short_words=False, expanded=False, entry_limit=255, adaptive=False, distributed=False):
     if expanded or adaptive:
         compact = short_words = True
     magic = MAGIC
@@ -92,10 +112,7 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
     with input_path.open("rb") as source:
         counts = Counter()
         frequencies = Counter() if adaptive else None
-        for _ in range(TRAIN_BYTES // BLOCK_BYTES):
-            block = source.read(BLOCK_BYTES)
-            if not block:
-                break
+        for block in training_blocks(source, distributed):
             if frequencies is not None:
                 frequencies.update(block)
             words = (word for word in WORD.findall(block) if minimum <= len(word) <= 32)
@@ -261,6 +278,7 @@ def main():
     forward.add_argument("--expanded-palette", action="store_true")
     forward.add_argument("--entry-limit", type=int, default=255)
     forward.add_argument("--adaptive-palette", action="store_true")
+    forward.add_argument("--distributed-training", action="store_true")
     reverse = subcommands.add_parser("decode")
     reverse.add_argument("codec", type=Path)
     reverse.add_argument("artifact", type=Path)
@@ -275,7 +293,8 @@ def main():
             prepare(args.input, args.transformed, args.header,
                     block_coverage=args.block_coverage, compact=args.short_codes,
                     short_words=args.three_letter_words, expanded=args.expanded_palette,
-                    entry_limit=args.entry_limit, adaptive=args.adaptive_palette)
+                    entry_limit=args.entry_limit, adaptive=args.adaptive_palette,
+                    distributed=args.distributed_training)
         elif args.operation == "decode":
             decode(args.codec, args.artifact, args.max_output, sys.stdout.buffer, args.scratch)
         else:

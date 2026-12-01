@@ -4,12 +4,23 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import zlib
 
 import word_dictionary as dictionary
 
 
 class WordDictionaryTests(unittest.TestCase):
+    def test_distributed_training_samples_aligned_blocks_and_tail(self):
+        data = b"aaaabbbbccccddddeeeef"
+        with patch.multiple(dictionary, BLOCK_BYTES=4, TRAIN_BYTES=16):
+            self.assertEqual(list(dictionary.training_blocks(BytesIO(data), False)),
+                             [b"aaaa", b"bbbb", b"cccc", b"dddd"])
+            self.assertEqual(list(dictionary.training_blocks(BytesIO(data), True)),
+                             [b"aaaa", b"bbbb", b"dddd", b"f"])
+            self.assertEqual(list(dictionary.training_blocks(BytesIO(b"aaaa!"), True)),
+                             [b"aaaa", b"!"])
+
     def test_transform_restores_case_tokens_and_literal_markers(self):
         original = b"Example example example; punctuation \xff stays \xff\xff."
         with TemporaryDirectory() as directory:
