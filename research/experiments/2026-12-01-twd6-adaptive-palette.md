@@ -33,3 +33,30 @@ Rust 1.85.0, Python 3.12.14, one codec thread, pinned to CPU 1.
 The raw timings are single-run measurements.
 
 - [Raw window and transfer trials](../../benchmarks/reports/raw/2026-12-01-twd6-adaptive-palette-screen.tsv)
+
+## Full enwik9 verification
+
+| Candidate | Complete bytes | Encode s | Encode MB/s | Encode peak process KiB | Decode and compare s | Decode and compare MB/s | Decode peak process KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Adaptive TWD6 | 230,058,862 | 1230.642 | 0.813 | 278,200 | 293.656 | 3.405 | 107,812 |
+
+The candidate saves 981,749 complete bytes (0.425%) versus the verified 231,040,611-byte
+TWD3 wrapper. The complete header uses 1,994
+bytes and the transformed input uses 870,343,848 bytes.
+The decoder restores and compares all 1,000,000,000 bytes exactly.
+
+The retained artifact is 14,384,666 bytes above xz -9,
+5,270,077 bytes below Zstandard -19, and
+33,058,862 bytes above the nominal M2 ceiling.
+
+The encode total adds preparation (79.028 s),
+inner encoding (1150.669 s) and wrapper assembly
+(0.946 s). Reusing the verified TWD3 reference
+lets this trial measure a single candidate. A search from scratch
+also pays for any other candidates. The candidate uses RAM-backed
+scratch for encoding and direct decoding of the physical wrapper.
+Scratch capacity and peak process RSS are separate measurements.
+Both directions use a single full run. The TWD3 reference
+was measured separately.
+
+- [Raw full enwik9 result](../../benchmarks/reports/raw/2026-12-01-twd6-adaptive-palette-enwik9.tsv)
