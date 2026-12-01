@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and decode experimental TWD2 artifacts around the TK32 codec."""
+"""Prepare and decode experimental TWD2 and TWD3 artifacts around the TK32 codec."""
 
 import argparse
 from collections import Counter
@@ -18,6 +18,11 @@ MAX_OUTPUT = (1 << 32) - 1
 MAX_WRAPPER = 8 << 30
 MARKER = b"\xff"
 MAGIC = b"TWD2"
+COMPACT_MAGIC = b"TWD3"
+SHORT_BYTES = bytes((0xC0, 0xC1, *range(0xF5, 0xFF)))
+SHORT_INDICES = {byte: index for index, byte in enumerate(SHORT_BYTES)}
+COMPACT_MARKERS = re.compile(rb"[\xc0\xc1\xf5-\xff]")
+COMPACT_TOKENS = re.compile(rb"[A-Za-z]+|[\xc0\xc1\xf5-\xff]")
 HEADER = struct.Struct("<4sQIB")
 WORD = re.compile(rb"[A-Za-z]+")
 
@@ -34,7 +39,7 @@ def read_exact(source, length):
     return data
 
 
-def prepare(input_path, transformed_path, header_path, *, block_coverage=False):
+def prepare(input_path, transformed_path, header_path, *, block_coverage=False, compact=False):
     with input_path.open("rb") as source:
         counts = Counter()
         for _ in range(TRAIN_BYTES // BLOCK_BYTES):
@@ -45,6 +50,10 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False):
             counts.update(set(words) if block_coverage else words)
         words = sorted(counts, key=lambda word: (-counts[word] * (len(word) - 2), word))[:255]
         codes = {word: bytes((255, index)) for index, word in enumerate(words)}
+        if compact:
+            codes.update({word: bytes((code,)) for word, code in zip(words, SHORT_BYTES)})
+            codes.update({bytes((code,)): bytes((255, index)) for code, index in SHORT_INDICES.items()})
+            codes[MARKER] = MARKER * 2
         source.seek(0)
         crc = 0
         length = 0
@@ -54,18 +63,21 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False):
                 if length > MAX_OUTPUT:
                     raise ValueError("TWD2 input limit exceeded")
                 crc = zlib.crc32(block, crc)
-                escaped = block.replace(MARKER, MARKER * 2)
-                transformed.write(WORD.sub(lambda match: codes.get(match[0], match[0]), escaped))
+                if compact:
+                    transformed.write(COMPACT_TOKENS.sub(lambda match: codes.get(match[0], match[0]), block))
+                else:
+                    escaped = block.replace(MARKER, MARKER * 2)
+                    transformed.write(WORD.sub(lambda match: codes.get(match[0], match[0]), escaped))
     with header_path.open("xb") as header:
-        header.write(HEADER.pack(MAGIC, length, crc, len(words)))
+        header.write(HEADER.pack(COMPACT_MAGIC if compact else MAGIC, length, crc, len(words)))
         for word in words:
             header.write(bytes((len(word),)))
             header.write(word)
 
 
-def read_header(source, limit):
-    magic, length, crc, count = HEADER.unpack(read_exact(source, HEADER.size))
-    if magic != MAGIC:
+def read_header(source, limit, *, magic=MAGIC):
+    actual_magic, length, crc, count = HEADER.unpack(read_exact(source, HEADER.size))
+    if actual_magic != magic:
         raise ValueError("invalid TWD2 magic")
     if not 0 <= length <= limit <= MAX_OUTPUT:
         raise ValueError("TWD2 output limit exceeded")
@@ -81,7 +93,7 @@ def read_header(source, limit):
     return length, crc, words
 
 
-def restore(source, output, length, expected_crc, words):
+def restore(source, output, length, expected_crc, words, *, compact=False):
     crc = 0
     pending_marker = b""
     for block in blocks(source):
@@ -89,8 +101,22 @@ def restore(source, output, length, expected_crc, words):
         pending_marker = b""
         restored = bytearray()
         start = 0
-        while (marker := data.find(MARKER, start)) != -1:
+        while start < len(data):
+            if compact:
+                match = COMPACT_MARKERS.search(data, start)
+                marker = match.start() if match else -1
+            else:
+                marker = data.find(MARKER, start)
+            if marker == -1:
+                break
             restored.extend(data[start:marker])
+            if compact and data[marker] != 255:
+                index = SHORT_INDICES[data[marker]]
+                if index >= len(words):
+                    raise ValueError("invalid short dictionary index")
+                restored.extend(words[index])
+                start = marker + 1
+                continue
             if marker + 1 == len(data):
                 pending_marker = MARKER
                 start = len(data)
@@ -98,6 +124,8 @@ def restore(source, output, length, expected_crc, words):
             code = data[marker + 1]
             if code == 255:
                 restored.extend(MARKER)
+            elif compact and code < len(SHORT_BYTES):
+                restored.append(SHORT_BYTES[code])
             elif code < len(words):
                 restored.extend(words[code])
             else:
@@ -119,25 +147,31 @@ def decode(codec, artifact, limit, output, scratch):
     with artifact.open("rb") as source:
         if artifact.stat().st_size > MAX_WRAPPER:
             raise ValueError("TWD2 artifact limit exceeded")
-        length, crc, words = read_header(source, limit)
+        magic = read_exact(source, len(MAGIC))
+        if magic not in (MAGIC, COMPACT_MAGIC):
+            raise ValueError("invalid word dictionary magic")
+        source.seek(0)
+        length, crc, words = read_header(source, limit, magic=magic)
+        compact = magic == COMPACT_MAGIC
         maximum = min(2 * length, MAX_OUTPUT)
         if scratch is None:
-            decode_payload(codec, artifact, maximum, output, length, crc, words, source.tell())
+            decode_payload(codec, artifact, maximum, output, length, crc, words,
+                           offset=source.tell(), compact=compact)
         else:
             with TemporaryDirectory(dir=scratch) as directory:
                 inner = Path(directory) / "payload.tk32"
                 with inner.open("xb") as payload:
                     copyfileobj(source, payload, BLOCK_BYTES)
-                decode_payload(codec, inner, maximum, output, length, crc, words)
+                decode_payload(codec, inner, maximum, output, length, crc, words, compact=compact)
 
 
-def decode_payload(codec, artifact, maximum, output, length, crc, words, offset=None):
+def decode_payload(codec, artifact, maximum, output, length, crc, words, *, offset=None, compact=False):
     command = [str(codec), "decode-variable-order", str(artifact), "-", "--max-output", str(maximum)]
     if offset is not None:
         command.extend(("--offset", str(offset)))
     with subprocess.Popen(command, stdout=subprocess.PIPE) as child:
         try:
-            restore(child.stdout, output, length, crc, words)
+            restore(child.stdout, output, length, crc, words, compact=compact)
         except (OSError, ValueError):
             child.kill()
             raise
@@ -159,6 +193,7 @@ def main():
     forward.add_argument("transformed", type=Path)
     forward.add_argument("header", type=Path)
     forward.add_argument("--block-coverage", action="store_true")
+    forward.add_argument("--short-codes", action="store_true")
     reverse = subcommands.add_parser("decode")
     reverse.add_argument("codec", type=Path)
     reverse.add_argument("artifact", type=Path)
@@ -170,7 +205,8 @@ def main():
     args = parser.parse_args()
     try:
         if args.operation == "prepare":
-            prepare(args.input, args.transformed, args.header, block_coverage=args.block_coverage)
+            prepare(args.input, args.transformed, args.header,
+                    block_coverage=args.block_coverage, compact=args.short_codes)
         elif args.operation == "decode":
             decode(args.codec, args.artifact, args.max_output, sys.stdout.buffer, args.scratch)
         else:

@@ -33,6 +33,39 @@ class WordDictionaryTests(unittest.TestCase):
         )
         self.assertEqual(output.getvalue(), plain)
 
+    def test_short_codes_escape_every_reserved_byte(self):
+        original = b"example example " + dictionary.SHORT_BYTES + b"\xff"
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            source, raw, header = (path / name for name in ("source", "raw", "header"))
+            source.write_bytes(original)
+            dictionary.prepare(source, raw, header, compact=True)
+            expected = b"\xc0 \xc0 " + b"".join(
+                bytes((255, index)) for index in range(len(dictionary.SHORT_BYTES))
+            ) + b"\xff\xff"
+            self.assertEqual(raw.read_bytes(), expected)
+            with header.open("rb") as encoded_header:
+                length, crc, words = dictionary.read_header(
+                    encoded_header, len(original), magic=dictionary.COMPACT_MAGIC
+                )
+            output = BytesIO()
+            dictionary.restore(BytesIO(expected), output, length, crc, words, compact=True)
+            self.assertEqual(output.getvalue(), original)
+
+    def test_short_stream_handles_escape_on_buffer_boundary(self):
+        prefix = b"." * (dictionary.BLOCK_BYTES - 1)
+        input_bytes = prefix + b"\xc0nonce"
+        output = BytesIO()
+        dictionary.restore(
+            BytesIO(prefix + b"\xff\x00\xc0"),
+            output, len(input_bytes), zlib.crc32(input_bytes), [b"nonce"], compact=True,
+        )
+        self.assertEqual(output.getvalue(), input_bytes)
+
+    def test_short_stream_rejects_missing_word(self):
+        with self.assertRaisesRegex(ValueError, "short dictionary index"):
+            dictionary.restore(BytesIO(b"\xc0"), BytesIO(), 1, 0, [], compact=True)
+
     def test_rejects_invalid_extent_token_and_checksum(self):
         cases = [
             (b"\xff", 1, 0, "truncated"),
