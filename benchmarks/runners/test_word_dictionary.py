@@ -76,6 +76,30 @@ class WordDictionaryTests(unittest.TestCase):
                            words, compact=True, palette=palette)
         self.assertEqual(output.getvalue(), expected)
 
+    def test_spaced_dictionary_preserves_the_next_separator(self):
+        original = b"one  one\tone\xff" + dictionary.EXPANDED_BYTES
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            source, raw, header = (path / name for name in ("source", "raw", "header"))
+            source.write_bytes(original)
+            dictionary.prepare(source, raw, header, spaced=True)
+            self.assertTrue(raw.read_bytes().startswith(b"\xc0 one\tone\xff\xff"))
+            with header.open("rb") as encoded_header:
+                length, crc, words = dictionary.read_header(
+                    encoded_header, len(original), magic=dictionary.SPACED_MAGIC
+                )
+            self.assertEqual(words, [b"one "])
+            output = BytesIO()
+            dictionary.restore(BytesIO(raw.read_bytes()), output, length, crc, words,
+                               compact=True, palette=dictionary.EXPANDED_BYTES)
+            self.assertEqual(output.getvalue(), original)
+
+    def test_spaced_dictionary_rejects_nonspace_short_entries(self):
+        header = dictionary.HEADER.pack(dictionary.SPACED_MAGIC, 0, 0, 1)
+        for entry in (b"\x04word", b"\x05wo d ", b"\x03ab "):
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                dictionary.read_header(BytesIO(header + entry), 0, magic=dictionary.SPACED_MAGIC)
+
     def test_three_letter_entries_require_a_compact_short_slot(self):
         prefix = dictionary.HEADER.pack(dictionary.COMPACT_MAGIC, 0, 0, 1)
         self.assertEqual(dictionary.read_header(

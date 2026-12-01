@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and decode experimental TWD2, TWD3 and TWD4 artifacts around the TK32 codec."""
+"""Prepare and decode experimental word-dictionary artifacts around the TK32 codec."""
 
 import argparse
 from collections import Counter
@@ -21,10 +21,15 @@ MAGIC = b"TWD2"
 COMPACT_MAGIC = b"TWD3"
 SHORT_BYTES = bytes((0xC0, 0xC1, *range(0xF5, 0xFF)))
 EXPANDED_MAGIC = b"TWD4"
+SPACED_MAGIC = b"TWD5"
 EXPANDED_BYTES = SHORT_BYTES + bytes(range(9)) + bytes(range(14, 25))
-PALETTES = {MAGIC: b"", COMPACT_MAGIC: SHORT_BYTES, EXPANDED_MAGIC: EXPANDED_BYTES}
+PALETTES = {
+    MAGIC: b"", COMPACT_MAGIC: SHORT_BYTES,
+    EXPANDED_MAGIC: EXPANDED_BYTES, SPACED_MAGIC: EXPANDED_BYTES,
+}
 HEADER = struct.Struct("<4sQIB")
 WORD = re.compile(rb"[A-Za-z]+")
+SPACED_WORD = re.compile(rb"[A-Za-z]+ ?")
 
 
 def blocks(source):
@@ -39,42 +44,77 @@ def read_exact(source, length):
     return data
 
 
-def choose_words(counts, short_slots):
+def choose_words(counts, short_slots, spaced_counts=None):
     short = []
     if short_slots:
-        short = sorted(
-            counts, key=lambda word: (-counts[word] * (len(word) - 1), word)
-        )[:short_slots]
+        short_counts = counts if spaced_counts is None else spaced_counts
+        short = sorted(short_counts,
+                       key=lambda word: (-short_counts[word] * (len(word) - 1), word))[:short_slots]
+    if spaced_counts is not None:
+        if len(short) < short_slots:
+            return short
+        counts = counts.copy()
+        for entry in short:
+            counts[entry[:-1]] -= spaced_counts[entry]
     already_selected = set(short)
-    remaining = (word for word in counts if len(word) >= 4 and word not in already_selected)
+    remaining = (word for word, count in counts.items()
+                 if count > 0 and len(word) >= 4 and word not in already_selected)
     long = sorted(remaining, key=lambda word: (-counts[word] * (len(word) - 2), word))
     return short + long[:255 - len(short)]
 
 
 def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
-            compact=False, short_words=False, expanded=False):
-    if expanded:
+            compact=False, short_words=False, expanded=False, spaced=False):
+    if expanded or spaced:
         compact = short_words = True
-    magic = EXPANDED_MAGIC if expanded else COMPACT_MAGIC if compact else MAGIC
+    magic = MAGIC
+    if compact:
+        magic = COMPACT_MAGIC
+    if expanded:
+        magic = EXPANDED_MAGIC
+    if spaced:
+        magic = SPACED_MAGIC
     palette = PALETTES[magic]
     if short_words and not compact:
         raise ValueError("--three-letter-words requires --short-codes")
     minimum = 3 if short_words else 4
     with input_path.open("rb") as source:
         counts = Counter()
+        spaced_counts = Counter() if spaced else None
         for _ in range(TRAIN_BYTES // BLOCK_BYTES):
             block = source.read(BLOCK_BYTES)
             if not block:
                 break
-            words = (word for word in WORD.findall(block) if minimum <= len(word) <= 32)
-            counts.update(set(words) if block_coverage else words)
-        words = choose_words(counts, len(palette) if short_words else 0)
+            if spaced:
+                bare_words = []
+                for token in SPACED_WORD.findall(block):
+                    word = token.removesuffix(b" ")
+                    if 3 <= len(word) <= 32:
+                        bare_words.append(word)
+                        if len(token) != len(word) and len(token) <= 32:
+                            spaced_counts[token] += 1
+                counts.update(bare_words)
+            else:
+                words = (word for word in WORD.findall(block) if minimum <= len(word) <= 32)
+                counts.update(set(words) if block_coverage else words)
+        words = choose_words(counts, len(palette) if short_words else 0, spaced_counts)
         codes = {word: bytes((255, index)) for index, word in enumerate(words)}
         if palette:
-            tokens = re.compile(rb"[A-Za-z]+|[" + re.escape(palette + MARKER) + b"]")
+            pattern = SPACED_WORD.pattern if spaced else WORD.pattern
+            tokens = re.compile(pattern + b"|[" + re.escape(palette + MARKER) + b"]")
             codes.update({word: bytes((code,)) for word, code in zip(words, palette)})
             codes.update({bytes((code,)): bytes((255, index)) for index, code in enumerate(palette)})
             codes[MARKER] = MARKER * 2
+        def substitute(match):
+            token = match[0]
+            code = codes.get(token)
+            if code is not None:
+                return code
+            if spaced and token.endswith(b" "):
+                bare = token[:-1]
+                return codes.get(bare, bare) + b" "
+            return token
+
         source.seek(0)
         crc = 0
         length = 0
@@ -84,7 +124,9 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
                 if length > MAX_OUTPUT:
                     raise ValueError("TWD2 input limit exceeded")
                 crc = zlib.crc32(block, crc)
-                if compact:
+                if spaced:
+                    transformed.write(tokens.sub(substitute, block))
+                elif compact:
                     transformed.write(tokens.sub(lambda match: codes.get(match[0], match[0]), block))
                 else:
                     escaped = block.replace(MARKER, MARKER * 2)
@@ -105,11 +147,14 @@ def read_header(source, limit, *, magic=MAGIC):
     words = []
     for index in range(count):
         word_length = read_exact(source, 1)[0]
-        minimum = 3 if index < len(PALETTES[magic]) else 4
+        short_slot = index < len(PALETTES[magic])
+        spaced_entry = magic == SPACED_MAGIC and short_slot
+        minimum = 3 if short_slot and not spaced_entry else 4
         if not minimum <= word_length <= 32:
             raise ValueError("invalid TWD2 word length")
         word = read_exact(source, word_length)
-        if not WORD.fullmatch(word) or word in words:
+        letters = word[:-1] if spaced_entry and word.endswith(b" ") else word
+        if (spaced_entry and letters == word) or not WORD.fullmatch(letters) or word in words:
             raise ValueError("invalid or duplicate TWD2 word")
         words.append(word)
     return length, crc, words
@@ -221,6 +266,7 @@ def main():
     forward.add_argument("--short-codes", action="store_true")
     forward.add_argument("--three-letter-words", action="store_true")
     forward.add_argument("--expanded-palette", action="store_true")
+    forward.add_argument("--spaced-words", action="store_true")
     reverse = subcommands.add_parser("decode")
     reverse.add_argument("codec", type=Path)
     reverse.add_argument("artifact", type=Path)
@@ -234,7 +280,8 @@ def main():
         if args.operation == "prepare":
             prepare(args.input, args.transformed, args.header,
                     block_coverage=args.block_coverage, compact=args.short_codes,
-                    short_words=args.three_letter_words, expanded=args.expanded_palette)
+                    short_words=args.three_letter_words, expanded=args.expanded_palette,
+                    spaced=args.spaced_words)
         elif args.operation == "decode":
             decode(args.codec, args.artifact, args.max_output, sys.stdout.buffer, args.scratch)
         else:
