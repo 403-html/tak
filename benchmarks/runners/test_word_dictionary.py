@@ -4,12 +4,25 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import zlib
 
 import word_dictionary as dictionary
 
 
 class WordDictionaryTests(unittest.TestCase):
+    def test_distributed_training_samples_aligned_blocks_and_tail(self):
+        data = b"aaaabbbbccccddddeeeef"
+        with patch.multiple(dictionary, BLOCK_BYTES=4, TRAIN_BYTES=16):
+            self.assertEqual(list(dictionary.training_blocks(BytesIO(data), False)),
+                             [b"aaaa", b"bbbb", b"cccc", b"dddd"])
+            self.assertEqual(list(dictionary.training_blocks(BytesIO(data), True)),
+                             [b"aaaa", b"bbbb", b"dddd", b"f"])
+            self.assertEqual(list(dictionary.training_blocks(BytesIO(data), True, 24)),
+                             [b"aaaa", b"bbbb", b"cccc", b"dddd", b"eeee", b"f"])
+            self.assertEqual(list(dictionary.training_blocks(BytesIO(b"aaaa!"), True)),
+                             [b"aaaa", b"!"])
+
     def test_transform_restores_case_tokens_and_literal_markers(self):
         original = b"Example example example; punctuation \xff stays \xff\xff."
         with TemporaryDirectory() as directory:
@@ -91,6 +104,15 @@ class WordDictionaryTests(unittest.TestCase):
         for invalid in (extra[:-1], extra[:-1] + extra[:1], extra[:-1] + b"\xff"):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 dictionary.read_palette(BytesIO(invalid), dictionary.ADAPTIVE_MAGIC)
+
+    def test_wide_palette_retains_the_twd6_extent_rule(self):
+        extra = bytes(byte for byte in range(256) if byte not in dictionary.EXCLUDED)[:64]
+        self.assertEqual(dictionary.read_palette(BytesIO(extra), dictionary.WIDE_MAGIC),
+                         dictionary.EXPANDED_BYTES + extra)
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            dictionary.read_palette(BytesIO(extra[:32]), dictionary.WIDE_MAGIC)
+        self.assertEqual(dictionary.read_palette(BytesIO(extra), dictionary.ADAPTIVE_MAGIC),
+                         dictionary.EXPANDED_BYTES + extra[:32])
 
     def test_adaptive_prepare_and_restore(self):
         original = b"example the example " + bytes(range(256))
