@@ -34,14 +34,15 @@ def read_exact(source, length):
     return data
 
 
-def prepare(input_path, transformed_path, header_path):
+def prepare(input_path, transformed_path, header_path, *, block_coverage=False):
     with input_path.open("rb") as source:
         counts = Counter()
         for _ in range(TRAIN_BYTES // BLOCK_BYTES):
             block = source.read(BLOCK_BYTES)
             if not block:
                 break
-            counts.update(word for word in WORD.findall(block) if 4 <= len(word) <= 32)
+            words = (word for word in WORD.findall(block) if 4 <= len(word) <= 32)
+            counts.update(set(words) if block_coverage else words)
         words = sorted(counts, key=lambda word: (-counts[word] * (len(word) - 2), word))[:255]
         codes = {word: bytes((255, index)) for index, word in enumerate(words)}
         source.seek(0)
@@ -157,6 +158,7 @@ def main():
     forward.add_argument("input", type=Path)
     forward.add_argument("transformed", type=Path)
     forward.add_argument("header", type=Path)
+    forward.add_argument("--block-coverage", action="store_true")
     reverse = subcommands.add_parser("decode")
     reverse.add_argument("codec", type=Path)
     reverse.add_argument("artifact", type=Path)
@@ -168,7 +170,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.operation == "prepare":
-            prepare(args.input, args.transformed, args.header)
+            prepare(args.input, args.transformed, args.header, block_coverage=args.block_coverage)
         elif args.operation == "decode":
             decode(args.codec, args.artifact, args.max_output, sys.stdout.buffer, args.scratch)
         else:
