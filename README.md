@@ -2,28 +2,47 @@
 
 <sub>For coding agents: <a href="AGENTS.md">project instructions</a>.</sub>
 
-TAK is an experimental, lossless compression project written in Rust. It explores classical and **tensor-network-based** compression methods, with a focus on compression ratio, speed, and memory efficiency.
+TAK Pack is a Rust research project for lossless compression. It tests classical
+codecs and tensor-network models for smaller files, practical decode speeds, and
+bounded memory.
 
-TAK beats xz -9, Zstandard-19, and gzip -9 on independent Calgary files. It also beats Zstandard-19 and gzip -9 on enwik9.
+**Experimental.** The CLI handles single files in the provisional `.takc`
+format. The benchmark results below use separate research encoders. Keep the
+original files when trying the CLI.
 
-**Status**: _Experimental_. The best-performing model is not yet integrated into the main CLI. Formats are unstable and should not be used for long-term storage.
+## Quick start
+
+Use Rust 1.85 or newer. Run the example from the repository root with a file
+named `input.txt`.
+
+```console
+cargo run --release -p tak-cli -- compress input.txt -o input.takc
+cargo run --release -p tak-cli -- verify input.takc
+cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
+```
 
 ## Benchmarks
 
-### Calgary (independent files)
+Sizes include stream headers and required metadata. Calgary totals 18
+independently compressed files. enwik9 is one 1 GB file. Both TAK results
+restored every byte exactly.
 
-| Compressor | Compressed bytes |
-|---|---:|
-| **TAK** | **873,045** |
-| xz -9 (1 thread) | 885,716 |
-| Zstandard -19 | 921,073 |
-| gzip -9 | 1,059,335 |
+| Compressor | Calgary bytes | enwik9 bytes |
+|---|---:|---:|
+| **TAK** | **873,045** | **229,777,399** |
+| xz -9 | 885,716 | 215,674,196 |
+| Zstandard -19 | 921,073 | 235,328,939 |
+| gzip -9 | 1,059,335 | 322,591,988 |
 
-The RFC 0054 selection is 12,671 bytes below single-threaded xz -9.
-Every trial restored exactly. Encoding the selected streams took 7.174 s
-(0.453 MB/s, 126,328 KiB peak RSS). The full search took 163.508 s.
-Selected streams decoded at 1.097 MB/s with 48,672 KiB peak RSS.
-[Benchmark results](research/experiments/2026-11-30-raster-column-scan.md)
+- **Calgary.** TAK uses 12,671 fewer bytes than single-threaded xz -9. Selected
+  encodes took 7.174 s at 0.453 MB/s with 126,328 KiB peak RSS. The full search
+  took 163.508 s. Decode ran at 1.097 MB/s with 48,672 KiB peak RSS.
+  [Calgary report](research/experiments/2026-11-30-raster-column-scan.md)
+- **enwik9.** TAK uses 5,551,540 fewer bytes than Zstandard -19. It is
+  14,103,203 bytes above xz -9 and 32,777,399 bytes above M2. Encode ran at
+  0.837 MB/s with 274,752 KiB peak process RSS. Decode with byte comparison
+  ran at 3.785 MB/s with 106,144 KiB peak process RSS.
+  [enwik9 report](research/experiments/2026-12-01-twd7-larger-training-budget.md)
 
 ### enwik9 (1 GB)
 
@@ -31,56 +50,13 @@ Selected streams decoded at 1.097 MB/s with 48,672 KiB peak RSS.
 
 <sub><strong>M1</strong> Smaller than gzip archives · <strong>M2</strong> Smaller than xz archives · <strong>M3</strong> Cut storage costs further · <strong>M4</strong> Approach specialist compressor sizes · <strong>M5</strong> Challenge the smallest archives</sub>
 
-| Compressor | Compressed size |
-|---|---:|
-| xz -9 | 215.67 MB |
-| **TAK** | **229.78 MB** |
-| Zstandard -19 | 235.33 MB |
-| gzip -9 | 322.59 MB |
+## Research and development
 
-The RFC 0091 word dictionary and TK32 encode ran at 0.84 MB/s with
-274,752 KiB peak process RSS. The decoder restored and compared every byte
-at 3.78 MB/s with 106,144 KiB peak process RSS. The artifact is
-5,551,540 bytes below Zstandard -19, 14,103,203 bytes above
-xz -9, and 32,777,399 bytes above M2.
-
-[Benchmark results](research/experiments/2026-12-01-twd7-larger-training-budget.md)
-
-## Build
-
-```console
-cargo build --release
-cargo test --workspace
-```
-
-## Use
-
-```console
-cargo run --release -p tak-cli -- compress input.txt -o input.takc
-cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
-cargo run --release -p tak-cli -- verify input.takc
-cargo run --release -p tak-cli -- benchmark input.txt
-```
-
-`compress` tests each implemented method and stores the smallest valid frame.
-Use `--method raw`, `--method order-0`, or `--method order-1` to run a controlled
-experiment.
-
-## Scope
-
-This is a research foundation, not a stable codec or archive application.
-The `.takp` archive container, production tensor model, FFI, and stable format
-specification will be added only after measurements justify them.
-
-## Research
-
-- [Experiment reports](research/experiments/) cover results, limitations, and reproduction steps.
-- [Project RFCs](docs/rfcs/) record proposals and decisions.
-- [Benchmark methodology](benchmarks/methodology/phase-1.md) and [raw results](benchmarks/reports/raw/) document how measurements were made.
+- [Experiment reports](research/experiments/) document results, rejected approaches, and reproduction steps.
+- [Benchmark methodology](benchmarks/methodology/phase-1.md) and [raw measurements](benchmarks/reports/raw/) document how the evidence was collected.
+- [Project RFCs](docs/rfcs/) record design decisions. The [format specification](docs/standards/TAK-EXP-001.md) describes the experimental CLI stream.
+- [Contributing](CONTRIBUTING.md) · [Security reporting](SECURITY.md)
 
 ## License
 
-Licensed under Apache-2.0.
-
-Copyright 2026 Tymoteusz "403-html" Stępień.
-
+[Apache-2.0](LICENSE) · Copyright 2026 Tymoteusz "403-html" Stępień.
