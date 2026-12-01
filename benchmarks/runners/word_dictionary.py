@@ -24,13 +24,14 @@ SHORT_BYTES = bytes((0xC0, 0xC1, *range(0xF5, 0xFF)))
 EXPANDED_MAGIC = b"TWD4"
 ADAPTIVE_MAGIC = b"TWD6"
 WIDE_MAGIC = b"TWD7"
+LARGER_MAGIC = b"TWD8"
 EXPANDED_BYTES = SHORT_BYTES + bytes(range(9)) + bytes(range(14, 25))
 PALETTES = {
     MAGIC: b"", COMPACT_MAGIC: SHORT_BYTES,
     EXPANDED_MAGIC: EXPANDED_BYTES, ADAPTIVE_MAGIC: EXPANDED_BYTES,
-    WIDE_MAGIC: EXPANDED_BYTES,
+    WIDE_MAGIC: EXPANDED_BYTES, LARGER_MAGIC: EXPANDED_BYTES,
 }
-ADAPTIVE_BYTES = {ADAPTIVE_MAGIC: 32, WIDE_MAGIC: 64}
+ADAPTIVE_BYTES = {ADAPTIVE_MAGIC: 32, WIDE_MAGIC: 64, LARGER_MAGIC: 96}
 EXCLUDED = set(EXPANDED_BYTES + MARKER + b" \t\n\v\f\r"
                + b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
 HEADER = struct.Struct("<4sQIB")
@@ -136,8 +137,8 @@ def optimize_dictionary(words, counts, short_slots):
 
 def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
             compact=False, short_words=False, expanded=False, entry_limit=255, adaptive=False, distributed=False, palette96=False,
-            training_bytes=TRAIN_BYTES, slot_assignment="savings"):
-    if expanded or adaptive or palette96:
+            training_bytes=TRAIN_BYTES, slot_assignment="savings", palette128=False):
+    if expanded or adaptive or palette96 or palette128:
         compact = short_words = True
     magic = MAGIC
     if compact:
@@ -148,6 +149,8 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
         magic = ADAPTIVE_MAGIC
     if palette96:
         magic = WIDE_MAGIC
+    if palette128:
+        magic = LARGER_MAGIC
     extra_count = ADAPTIVE_BYTES.get(magic, 0)
     palette = PALETTES[magic]
     if short_words and not compact:
@@ -156,7 +159,7 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
         raise ValueError("dictionary entry limit outside the supported range")
     if training_bytes not in (TRAIN_BYTES, 2 * TRAIN_BYTES):
         raise ValueError("training budget must be 8 MiB or 16 MiB")
-    if slot_assignment != "savings" and not palette96:
+    if slot_assignment != "savings" and magic != WIDE_MAGIC:
         raise ValueError("experimental slot assignment requires --adaptive-palette-96")
     minimum = 3 if short_words else 4
     with input_path.open("rb") as source:
@@ -333,6 +336,7 @@ def main():
     forward.add_argument("--entry-limit", type=int, default=255)
     forward.add_argument("--adaptive-palette", action="store_true")
     forward.add_argument("--adaptive-palette-96", action="store_true")
+    forward.add_argument("--adaptive-palette-128", action="store_true")
     forward.add_argument("--distributed-training", action="store_true")
     forward.add_argument("--training-mib", choices=(8, 16), type=int, default=8)
     forward.add_argument("--slot-assignment", choices=("savings", "frequency", "joint"),
@@ -354,7 +358,7 @@ def main():
                     entry_limit=args.entry_limit, adaptive=args.adaptive_palette,
                     distributed=args.distributed_training,
                     palette96=args.adaptive_palette_96, training_bytes=args.training_mib << 20,
-                    slot_assignment=args.slot_assignment)
+                    slot_assignment=args.slot_assignment, palette128=args.adaptive_palette_128)
         elif args.operation == "decode":
             decode(args.codec, args.artifact, args.max_output, sys.stdout.buffer, args.scratch)
         else:

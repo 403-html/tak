@@ -158,6 +158,20 @@ class WordDictionaryTests(unittest.TestCase):
                                compact=True, palette=palette)
             self.assertEqual(output.getvalue(), original)
 
+    def test_128_slot_palette_restores_high_indices_and_literal_escapes(self):
+        extra = bytes(byte for byte in range(256) if byte not in dictionary.EXCLUDED)[:96]
+        palette = dictionary.read_palette(BytesIO(extra), dictionary.LARGER_MAGIC)
+        self.assertEqual(len(palette), 128)
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            dictionary.read_palette(BytesIO(extra[:-1]), dictionary.LARGER_MAGIC)
+        words = [b"tag"] * 128 + [b"example"]
+        plain = b"tag" + palette[-1:] + b"example\xff"
+        tokens = palette[-1:] + b"\xff\x7f\xff\x80\xff\xff"
+        output = BytesIO()
+        dictionary.restore(BytesIO(tokens), output, len(plain), zlib.crc32(plain),
+                           words, compact=True, palette=palette)
+        self.assertEqual(output.getvalue(), plain)
+
     def test_three_letter_entries_require_a_compact_short_slot(self):
         prefix = dictionary.HEADER.pack(dictionary.COMPACT_MAGIC, 0, 0, 1)
         self.assertEqual(dictionary.read_header(
