@@ -58,6 +58,17 @@ class BankedDictionaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid TWD9 palette"):
             dictionary.read_header(BytesIO(header + b"\x80" * 68), 0)
 
+    def test_reads_extended_bank_counts_with_the_same_palette_prefix(self):
+        eligible = bytes(byte for byte in range(256) if byte not in dictionary.EXCLUDED)
+        for banks in (32, 64):
+            with self.subTest(banks=banks):
+                header = dictionary.HEADER.pack(dictionary.MAGIC, 0, 0, 0, banks)
+                _, _, _, palette, prefixes = dictionary.read_header(
+                    BytesIO(header + eligible[:64 + banks]), 0
+                )
+                self.assertEqual(palette, dictionary.EXPANDED_BYTES + eligible[:64])
+                self.assertEqual(prefixes, eligible[64:64 + banks])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,7 @@ from word_dictionary import (
 HEADER = struct.Struct("<4sQIHB")
 MAGIC = b"TWD9"
 SHORT_SLOTS = 96
-BANK_COUNTS = (4, 16)
+BANK_COUNTS = (4, 16, 32, 64)
 
 
 def prepare(input_path, transformed_path, header_path, bank_count):
