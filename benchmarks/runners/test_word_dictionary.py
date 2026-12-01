@@ -66,6 +66,16 @@ class WordDictionaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "short dictionary index"):
             dictionary.restore(BytesIO(b"\xc0"), BytesIO(), 1, 0, [], compact=True)
 
+    def test_expanded_palette_restores_controls_and_short_words(self):
+        palette = dictionary.EXPANDED_BYTES
+        words = [b"tag"] * len(palette)
+        tokens = palette + b"".join(bytes((255, index)) for index in range(len(palette)))
+        expected = b"tag" * len(palette) + palette
+        output = BytesIO()
+        dictionary.restore(BytesIO(tokens), output, len(expected), zlib.crc32(expected),
+                           words, compact=True, palette=palette)
+        self.assertEqual(output.getvalue(), expected)
+
     def test_three_letter_entries_require_a_compact_short_slot(self):
         prefix = dictionary.HEADER.pack(dictionary.COMPACT_MAGIC, 0, 0, 1)
         self.assertEqual(dictionary.read_header(
