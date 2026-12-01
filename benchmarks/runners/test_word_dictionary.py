@@ -66,6 +66,23 @@ class WordDictionaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "short dictionary index"):
             dictionary.restore(BytesIO(b"\xc0"), BytesIO(), 1, 0, [], compact=True)
 
+    def test_three_letter_entries_require_a_compact_short_slot(self):
+        prefix = dictionary.HEADER.pack(dictionary.COMPACT_MAGIC, 0, 0, 1)
+        self.assertEqual(dictionary.read_header(
+            BytesIO(prefix + b"\x03the"), 0, magic=dictionary.COMPACT_MAGIC
+        )[2], [b"the"])
+        prefix = dictionary.HEADER.pack(dictionary.MAGIC, 0, 0, 1)
+        with self.assertRaisesRegex(ValueError, "word length"):
+            dictionary.read_header(BytesIO(prefix + b"\x03the"), 0)
+        entries = b"".join(bytes((4,)) + bytes((65 + index,)) * 4
+                          for index in range(len(dictionary.SHORT_BYTES)))
+        prefix = dictionary.HEADER.pack(
+            dictionary.COMPACT_MAGIC, 0, 0, len(dictionary.SHORT_BYTES) + 1
+        )
+        with self.assertRaisesRegex(ValueError, "word length"):
+            dictionary.read_header(BytesIO(prefix + entries + b"\x03the"), 0,
+                                   magic=dictionary.COMPACT_MAGIC)
+
     def test_rejects_invalid_extent_token_and_checksum(self):
         cases = [
             (b"\xff", 1, 0, "truncated"),

@@ -39,16 +39,32 @@ def read_exact(source, length):
     return data
 
 
-def prepare(input_path, transformed_path, header_path, *, block_coverage=False, compact=False):
+def choose_words(counts, short_words):
+    short = []
+    if short_words:
+        short = sorted(
+            counts, key=lambda word: (-counts[word] * (len(word) - 1), word)
+        )[:len(SHORT_BYTES)]
+    already_selected = set(short)
+    remaining = (word for word in counts if len(word) >= 4 and word not in already_selected)
+    long = sorted(remaining, key=lambda word: (-counts[word] * (len(word) - 2), word))
+    return short + long[:255 - len(short)]
+
+
+def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
+            compact=False, short_words=False):
+    if short_words and not compact:
+        raise ValueError("--three-letter-words requires --short-codes")
+    minimum = 3 if short_words else 4
     with input_path.open("rb") as source:
         counts = Counter()
         for _ in range(TRAIN_BYTES // BLOCK_BYTES):
             block = source.read(BLOCK_BYTES)
             if not block:
                 break
-            words = (word for word in WORD.findall(block) if 4 <= len(word) <= 32)
+            words = (word for word in WORD.findall(block) if minimum <= len(word) <= 32)
             counts.update(set(words) if block_coverage else words)
-        words = sorted(counts, key=lambda word: (-counts[word] * (len(word) - 2), word))[:255]
+        words = choose_words(counts, short_words)
         codes = {word: bytes((255, index)) for index, word in enumerate(words)}
         if compact:
             codes.update({word: bytes((code,)) for word, code in zip(words, SHORT_BYTES)})
@@ -82,9 +98,10 @@ def read_header(source, limit, *, magic=MAGIC):
     if not 0 <= length <= limit <= MAX_OUTPUT:
         raise ValueError("TWD2 output limit exceeded")
     words = []
-    for _ in range(count):
+    for index in range(count):
         word_length = read_exact(source, 1)[0]
-        if not 4 <= word_length <= 32:
+        minimum = 3 if magic == COMPACT_MAGIC and index < len(SHORT_BYTES) else 4
+        if not minimum <= word_length <= 32:
             raise ValueError("invalid TWD2 word length")
         word = read_exact(source, word_length)
         if not WORD.fullmatch(word) or word in words:
@@ -194,6 +211,7 @@ def main():
     forward.add_argument("header", type=Path)
     forward.add_argument("--block-coverage", action="store_true")
     forward.add_argument("--short-codes", action="store_true")
+    forward.add_argument("--three-letter-words", action="store_true")
     reverse = subcommands.add_parser("decode")
     reverse.add_argument("codec", type=Path)
     reverse.add_argument("artifact", type=Path)
@@ -206,7 +224,8 @@ def main():
     try:
         if args.operation == "prepare":
             prepare(args.input, args.transformed, args.header,
-                    block_coverage=args.block_coverage, compact=args.short_codes)
+                    block_coverage=args.block_coverage, compact=args.short_codes,
+                    short_words=args.three_letter_words)
         elif args.operation == "decode":
             decode(args.codec, args.artifact, args.max_output, sys.stdout.buffer, args.scratch)
         else:
