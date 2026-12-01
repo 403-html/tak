@@ -1,6 +1,6 @@
 # RFC 0083: Select short-code words for their actual token cost
 
-- Status: Window and transfer gates passed
+- Status: Retained for maximum-compression research selection
 - Date: 2026-12-01
 - Scope: Maximum-compression encoder research
 
@@ -33,5 +33,12 @@ against TWD2 and improves by 17,907 bytes over RFC 0082.
 Dickens saves 28,271 bytes. Reymont keeps the earlier plain
 selection. All four candidate decodes restore exactly.
 Advance to a full enwik9 encode.
+
+## Full enwik9 verification
+
+The candidate produces a 231,040,611-byte artifact and saves 1,153,263 complete bytes (0.497%)
+against RFC 0079. All 1,000,000,000 bytes restore exactly.
+Peak process RSS is below 1 GiB for each stage.
+Retain the TWD3 candidate for maximum-compression research selection.
 
 [Experiment report](../../research/experiments/2026-12-01-twd3-short-word-selection.md)

@@ -59,7 +59,8 @@ existing seekable TK32 decoder and all of its checks. Read
 data in 64 KiB chunks and preserve a trailing FF until the
 next chunk. No decoder-visible training parameters are added.
 TWD2 uses its original syntax and decoder behavior. TWD3
-is experimental and has no TAK-C identifier.
+is experimental and has no TAK-C identifier. [RFC 0083](0083-twd3-short-word-selection.md)
+extends the permitted word lengths for the short slots.
 
 ## 3. Result
 

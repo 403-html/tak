@@ -38,3 +38,30 @@ single-run measurements.
 
 - [Raw candidate trials](../../benchmarks/reports/raw/2026-12-01-twd3-short-word-selection-screen.tsv)
 - [Raw control trials](../../benchmarks/reports/raw/2026-12-01-twd3-one-byte-word-codes.tsv)
+
+## Full enwik9 verification
+
+| Candidate | Complete bytes | Encode s | Encode MB/s | Encode peak process KiB | Decode and compare s | Decode and compare MB/s | Decode peak process KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Cost-aware TWD3 | 231,040,611 | 1289.137 | 0.776 | 277,460 | 295.650 | 3.382 | 107,676 |
+
+The candidate saves 1,153,263 complete bytes (0.497%) versus the verified 232,193,874-byte
+TWD2 wrapper. The complete header uses 1,986
+bytes and the transformed input uses 886,129,353 bytes.
+The decoder restores and compares all 1,000,000,000 bytes exactly.
+
+The retained artifact is 15,366,415 bytes above xz -9,
+4,288,328 bytes below Zstandard -19, and
+34,040,611 bytes above the nominal M2 ceiling.
+
+The encode total adds preparation (66.490 s),
+inner encoding (1221.736 s) and wrapper assembly
+(0.912 s). Reusing the verified TWD2 reference
+lets this trial measure a single candidate. A search from scratch
+also pays for any other candidates. The candidate uses RAM-backed
+scratch for encoding and direct decoding of the physical wrapper.
+Scratch capacity and peak process RSS are separate measurements.
+Both directions use a single full run. The TWD2 reference
+was measured separately.
+
+- [Raw full enwik9 result](../../benchmarks/reports/raw/2026-12-01-twd3-short-word-selection-enwik9.tsv)
