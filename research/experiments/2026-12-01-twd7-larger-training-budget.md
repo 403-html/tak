@@ -32,3 +32,30 @@ CPU affinity, memory cap and one codec thread match RFC 0088.
 The raw timings are single-run screens.
 
 - [Raw window and transfer trials](../../benchmarks/reports/raw/2026-12-01-twd7-larger-training-budget-screen.tsv)
+
+## Full enwik9 verification
+
+| Candidate | Complete bytes | Encode s | Encode MB/s | Encode peak process KiB | Decode and compare s | Decode and compare MB/s | Decode peak process KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| TWD7 with 16 MiB training | 229,777,399 | 1194.925 | 0.837 | 274,752 | 264.222 | 3.785 | 106,144 |
+
+The candidate saves 281,463 complete bytes (0.122%) versus the verified 230,058,862-byte
+TWD6 wrapper. The complete header uses 1,984
+bytes and the transformed input uses 847,757,812 bytes.
+The decoder restores and compares all 1,000,000,000 bytes exactly.
+
+The retained artifact is 14,103,203 bytes above xz -9,
+5,551,540 bytes below Zstandard -19, and
+32,777,399 bytes above the nominal M2 ceiling.
+
+The encode total adds preparation (60.888 s),
+inner encoding (1133.055 s) and wrapper assembly
+(0.982 s). Reusing the verified TWD6 reference
+lets this trial measure a single candidate. A search from scratch
+also pays for any other candidates. The candidate uses RAM-backed
+scratch for encoding and direct decoding of the physical wrapper.
+Scratch capacity and peak process RSS are separate measurements.
+Both directions use a single full run. The TWD6 reference
+was measured separately.
+
+- [Raw full enwik9 result](../../benchmarks/reports/raw/2026-12-01-twd7-larger-training-budget-enwik9.tsv)

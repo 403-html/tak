@@ -30,17 +30,17 @@ Selected streams decoded at 1.097 MB/s with 48,672 KiB peak RSS.
 | Compressor | Compressed size |
 |---|---:|
 | xz -9 | 215.67 MB |
-| **TAK** | **230.06 MB** |
+| **TAK** | **229.78 MB** |
 | Zstandard -19 | 235.33 MB |
 | gzip -9 | 322.59 MB |
 
-The RFC 0087 word dictionary and TK32 encode ran at 0.81 MB/s with
-278,200 KiB peak process RSS. The decoder restored and compared every byte
-at 3.41 MB/s with 107,812 KiB peak process RSS. The artifact is
-5,270,077 bytes below Zstandard -19, 14,384,666 bytes above
-xz -9, and 33,058,862 bytes above M2.
+The RFC 0091 word dictionary and TK32 encode ran at 0.84 MB/s with
+274,752 KiB peak process RSS. The decoder restored and compared every byte
+at 3.78 MB/s with 106,144 KiB peak process RSS. The artifact is
+5,551,540 bytes below Zstandard -19, 14,103,203 bytes above
+xz -9, and 32,777,399 bytes above M2.
 
-[Benchmark results](research/experiments/2026-12-01-twd6-adaptive-palette.md)
+[Benchmark results](research/experiments/2026-12-01-twd7-larger-training-budget.md)
 
 ## Build
 

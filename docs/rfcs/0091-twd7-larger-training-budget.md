@@ -1,6 +1,6 @@
 # RFC 0091: Double the TWD7 training budget
 
-- Status: Pooled window and transfer gates passed
+- Status: Retained for maximum-compression research selection
 - Date: 2026-12-01
 - Scope: Maximum-compression encoder research
 - Format change: None
@@ -29,5 +29,12 @@ windows against the TWD6 prefix and 1,713 over RFC 0090.
 Dickens and Samba each beat the smallest prior trial.
 All four streams restore exactly and meet the memory cap.
 Advance to one full enwik9 encode.
+
+## Full enwik9 verification
+
+The candidate produces a 229,777,399-byte artifact and saves 281,463 complete bytes (0.122%)
+against RFC 0087. All 1,000,000,000 bytes restore exactly.
+Peak process RSS is below 1 GiB for each stage.
+Retain the TWD7 candidate for maximum-compression research selection.
 
 [Experiment report](../../research/experiments/2026-12-01-twd7-larger-training-budget.md)
