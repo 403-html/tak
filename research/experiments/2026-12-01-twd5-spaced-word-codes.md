@@ -24,7 +24,7 @@ Use the frozen outputs for the controls. Time preparation, inner
 encoding, assembly, and direct decode with exact comparison using
 `measure.py --cpu-time`. The trials are single-run screens.
 
-Source `6ddeb43` plus RFC 0085. Linux 6.18.57, Intel Xeon Platinum
+Reproduce from the frozen RFC 0085 implementation at commit `557f452`. Linux 6.18.57, Intel Xeon Platinum
 8573C (x86-64), three visible logical CPUs, two-CPU quota,
 10,207,480 KiB visible RAM, and an 8 GiB cgroup limit.
 Rust 1.85.0, Python 3.12.14, one codec thread, pinned to CPU 1.
