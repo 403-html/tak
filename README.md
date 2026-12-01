@@ -29,6 +29,8 @@ Selected streams decoded at 1.097 MB/s with 48,672 KiB peak RSS.
 
 ![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 229.78 MB between M1 and M2.](docs/enwik9-milestones.svg)
 
+<sub><strong>M1</strong> Smaller than gzip archives · <strong>M2</strong> Smaller than xz archives · <strong>M3</strong> Cut storage costs further · <strong>M4</strong> Approach specialist compressor sizes · <strong>M5</strong> Challenge the smallest archives</sub>
+
 | Compressor | Compressed size |
 |---|---:|
 | xz -9 | 215.67 MB |
