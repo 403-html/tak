@@ -23,12 +23,14 @@ COMPACT_MAGIC = b"TWD3"
 SHORT_BYTES = bytes((0xC0, 0xC1, *range(0xF5, 0xFF)))
 EXPANDED_MAGIC = b"TWD4"
 ADAPTIVE_MAGIC = b"TWD6"
+WIDE_MAGIC = b"TWD7"
 EXPANDED_BYTES = SHORT_BYTES + bytes(range(9)) + bytes(range(14, 25))
 PALETTES = {
     MAGIC: b"", COMPACT_MAGIC: SHORT_BYTES,
     EXPANDED_MAGIC: EXPANDED_BYTES, ADAPTIVE_MAGIC: EXPANDED_BYTES,
+    WIDE_MAGIC: EXPANDED_BYTES,
 }
-ADAPTIVE_BYTES = 32
+ADAPTIVE_BYTES = {ADAPTIVE_MAGIC: 32, WIDE_MAGIC: 64}
 EXCLUDED = set(EXPANDED_BYTES + MARKER + b" \t\n\v\f\r"
                + b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
 HEADER = struct.Struct("<4sQIB")
@@ -67,15 +69,16 @@ def read_exact(source, length):
 
 
 def short_slot_count(magic):
-    return len(PALETTES[magic]) + (ADAPTIVE_BYTES if magic == ADAPTIVE_MAGIC else 0)
+    return len(PALETTES[magic]) + ADAPTIVE_BYTES.get(magic, 0)
 
 
 def read_palette(source, magic):
     fixed = PALETTES[magic]
-    if magic != ADAPTIVE_MAGIC:
+    count = ADAPTIVE_BYTES.get(magic, 0)
+    if not count:
         return fixed
-    extra = read_exact(source, ADAPTIVE_BYTES)
-    if len(set(extra)) != ADAPTIVE_BYTES or EXCLUDED.intersection(extra):
+    extra = read_exact(source, count)
+    if len(set(extra)) != count or EXCLUDED.intersection(extra):
         raise ValueError("invalid adaptive palette")
     return fixed + extra
 
@@ -93,8 +96,8 @@ def choose_words(counts, short_slots, entry_limit=255):
 
 
 def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
-            compact=False, short_words=False, expanded=False, entry_limit=255, adaptive=False, distributed=False):
-    if expanded or adaptive:
+            compact=False, short_words=False, expanded=False, entry_limit=255, adaptive=False, distributed=False, palette96=False):
+    if expanded or adaptive or palette96:
         compact = short_words = True
     magic = MAGIC
     if compact:
@@ -103,6 +106,9 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
         magic = EXPANDED_MAGIC
     if adaptive:
         magic = ADAPTIVE_MAGIC
+    if palette96:
+        magic = WIDE_MAGIC
+    extra_count = ADAPTIVE_BYTES.get(magic, 0)
     palette = PALETTES[magic]
     if short_words and not compact:
         raise ValueError("--three-letter-words requires --short-codes")
@@ -111,16 +117,16 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
     minimum = 3 if short_words else 4
     with input_path.open("rb") as source:
         counts = Counter()
-        frequencies = Counter() if adaptive else None
+        frequencies = Counter() if extra_count else None
         for block in training_blocks(source, distributed):
             if frequencies is not None:
                 frequencies.update(block)
             words = (word for word in WORD.findall(block) if minimum <= len(word) <= 32)
             counts.update(set(words) if block_coverage else words)
-        if adaptive:
+        if frequencies is not None:
             chosen = sorted((byte for byte in range(256) if byte not in EXCLUDED),
                             key=lambda byte: (frequencies[byte], byte))
-            palette += bytes(chosen[:ADAPTIVE_BYTES])
+            palette += bytes(chosen[:extra_count])
         words = choose_words(counts, len(palette) if short_words else 0, entry_limit)
         codes = {word: bytes((255, index)) for index, word in enumerate(words)}
         if palette:
@@ -147,8 +153,8 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
         for word in words:
             header.write(bytes((len(word),)))
             header.write(word)
-        if adaptive:
-            header.write(palette[-ADAPTIVE_BYTES:])
+        if extra_count:
+            header.write(palette[-extra_count:])
 
 
 def read_header(source, limit, *, magic=MAGIC):
@@ -278,6 +284,7 @@ def main():
     forward.add_argument("--expanded-palette", action="store_true")
     forward.add_argument("--entry-limit", type=int, default=255)
     forward.add_argument("--adaptive-palette", action="store_true")
+    forward.add_argument("--adaptive-palette-96", action="store_true")
     forward.add_argument("--distributed-training", action="store_true")
     reverse = subcommands.add_parser("decode")
     reverse.add_argument("codec", type=Path)
@@ -294,7 +301,8 @@ def main():
                     block_coverage=args.block_coverage, compact=args.short_codes,
                     short_words=args.three_letter_words, expanded=args.expanded_palette,
                     entry_limit=args.entry_limit, adaptive=args.adaptive_palette,
-                    distributed=args.distributed_training)
+                    distributed=args.distributed_training,
+                    palette96=args.adaptive_palette_96)
         elif args.operation == "decode":
             decode(args.codec, args.artifact, args.max_output, sys.stdout.buffer, args.scratch)
         else:

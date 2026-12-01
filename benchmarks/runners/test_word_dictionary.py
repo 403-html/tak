@@ -103,6 +103,15 @@ class WordDictionaryTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 dictionary.read_palette(BytesIO(invalid), dictionary.ADAPTIVE_MAGIC)
 
+    def test_wide_palette_retains_the_twd6_extent_rule(self):
+        extra = bytes(byte for byte in range(256) if byte not in dictionary.EXCLUDED)[:64]
+        self.assertEqual(dictionary.read_palette(BytesIO(extra), dictionary.WIDE_MAGIC),
+                         dictionary.EXPANDED_BYTES + extra)
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            dictionary.read_palette(BytesIO(extra[:32]), dictionary.WIDE_MAGIC)
+        self.assertEqual(dictionary.read_palette(BytesIO(extra), dictionary.ADAPTIVE_MAGIC),
+                         dictionary.EXPANDED_BYTES + extra[:32])
+
     def test_adaptive_prepare_and_restore(self):
         original = b"example the example " + bytes(range(256))
         with TemporaryDirectory() as directory:
