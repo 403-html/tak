@@ -56,4 +56,9 @@ decode with byte comparison. The branches of the research search
 run separately. The two full candidates ran on distinct physical
 cores on the same host and overlapped. Treat timings as descriptive.
 
+A later [explicit single-thread comparison](2026-12-01-enwik9-xz-references.md)
+measures `xz -9 -T1` at 213,370,900 bytes and a tuned xz
+reference at 199,435,536 bytes. The table above compares with the
+older recorded `xz -9` invocation.
+
 [Raw full-corpus row](../../benchmarks/reports/raw/2026-12-01-twd9-dictionary-capacity-enwik9.tsv)

@@ -44,3 +44,7 @@ bytes against RFC 0091. It is 121,109 bytes smaller than
 the measured xz -9 artifact. All 1,000,000,000 restored
 bytes match the original and peak process RSS stays below
 1 GiB in both directions. Retain 32 banks.
+
+The [follow-up xz measurements](../../research/experiments/2026-12-01-enwik9-xz-references.md)
+record 213,370,900 bytes with explicit `xz -9 -T1` and
+199,435,536 bytes with a larger dictionary.
