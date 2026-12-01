@@ -27,6 +27,8 @@ Selected streams decoded at 1.097 MB/s with 48,672 KiB peak RSS.
 
 ### enwik9 (1 GB)
 
+![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 229.78 MB between M1 and M2.](docs/enwik9-milestones.svg)
+
 | Compressor | Compressed size |
 |---|---:|
 | xz -9 | 215.67 MB |
