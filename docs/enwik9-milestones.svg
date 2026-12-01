@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="100" viewBox="0 0 760 100" role="img" aria-labelledby="title description">
+  <title id="title">TAK enwik9 compression milestones</title>
+  <desc id="description">Compressed size decreases from left to right. The current result is 229.78 MB, between M1 and M2. Targets in decimal MB are M1 322, M2 197, M3 130, M4 105 to 110, and M5 89.</desc>
+  <rect x="0.5" y="0.5" width="759" height="99" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
+  <path d="M25 37H736m-6-5 6 5-6 5" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#f6f8fa" stroke="#656d76" stroke-width="2">
+    <circle cx="40" cy="37" r="4"/>
+    <circle cx="404.807" cy="37" r="4"/>
+    <circle cx="600.343" cy="37" r="4"/>
+    <rect x="658.712" y="33" width="14.593" height="8" rx="2"/>
+    <circle cx="720" cy="37" r="4"/>
+  </g>
+  <g fill="#24292f" font-family="system-ui, sans-serif" font-size="16" text-anchor="middle">
+    <text x="40" y="64">M1<tspan x="40" dy="20" font-size="14">322 MB</tspan></text>
+    <text x="404.807" y="64">M2<tspan x="404.807" dy="20" font-size="14">197 MB</tspan></text>
+    <text x="600.343" y="64">M3<tspan x="600.343" dy="20" font-size="14">130 MB</tspan></text>
+    <text x="666.009" y="64">M4<tspan x="666.009" dy="20" font-size="14">105–110</tspan></text>
+    <text x="720" y="64">M5<tspan x="720" dy="20" font-size="14">89 MB</tspan></text>
+  </g>
+  <!-- Marker position is 40 + (322000000 - artifact bytes) * 680 / 233000000, clamped to 40–720. -->
+  <g transform="translate(309.148 0)" data-artifact-bytes="229777399" fill="#0550ae">
+    <circle cy="37" r="7" stroke="#f6f8fa" stroke-width="2"/>
+    <text y="19" font-family="system-ui, sans-serif" font-size="15" font-weight="700" text-anchor="middle">TAK 229.78 MB</text>
+  </g>
+</svg>

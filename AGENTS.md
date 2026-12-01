@@ -96,6 +96,10 @@ proportion to each change. Cross-platform behavior must remain covered by CI.
   distance-to-goal figures in the same change. Do not leave the README pointing
   to a superseded profile. Keep one TAK row per corpus. Preserve earlier
   profiles in the linked experiment reports.
+- When a new full enwik9 result becomes the best, update the README milestone
+  image alt text and the position, label, and description in
+  `docs/enwik9-milestones.svg`. Use the complete artifact size and the formula
+  in the image source.
 
 Follow `benchmarks/methodology/phase-1.md` for controlled comparisons.
 
