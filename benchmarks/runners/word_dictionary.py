@@ -97,9 +97,46 @@ def choose_words(counts, short_slots, entry_limit=255):
     return short + long[:entry_limit - len(short)]
 
 
+def promote_frequent_words(words, counts, short_slots):
+    ranked = sorted(words, key=lambda word: (len(word) != 3, -counts[word], word))
+    short = set(ranked[:short_slots])
+    return [word for word in words if word in short] + [
+        word for word in words if word not in short
+    ]
+
+
+def optimize_dictionary(words, counts, short_slots):
+    entry_limit = len(words)
+    if not 0 < short_slots < entry_limit:
+        return words
+    long_slots = entry_limit - short_slots
+    short_score = {word: count * (len(word) - 1) - len(word) - 1
+                   for word, count in counts.items()}
+    long_score = {word: short_score[word] - counts[word]
+                  for word in counts if len(word) >= 4}
+    short_rank = lambda word: (-short_score[word], word)
+    long_rank = lambda word: (-long_score[word], word)
+    pool = set(sorted(short_score, key=short_rank)[:entry_limit])
+    pool.update(sorted(long_score, key=long_rank)[:entry_limit])
+    ordered = sorted(pool, key=lambda word: (len(word) != 3, -counts[word], word))
+    best_score = float("-inf")
+    best_words = words
+    for split in range(short_slots, len(ordered) - long_slots + 1):
+        short = sorted(ordered[:split], key=short_rank)[:short_slots]
+        long = sorted((word for word in ordered[split:] if word in long_score),
+                      key=long_rank)[:long_slots]
+        if len(long) != long_slots:
+            continue
+        score = sum(short_score[word] for word in short) + sum(long_score[word] for word in long)
+        if score > best_score:
+            best_score = score
+            best_words = short + long
+    return best_words
+
+
 def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
             compact=False, short_words=False, expanded=False, entry_limit=255, adaptive=False, distributed=False, palette96=False,
-            training_bytes=TRAIN_BYTES):
+            training_bytes=TRAIN_BYTES, slot_assignment="savings"):
     if expanded or adaptive or palette96:
         compact = short_words = True
     magic = MAGIC
@@ -119,6 +156,8 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
         raise ValueError("dictionary entry limit outside the supported range")
     if training_bytes not in (TRAIN_BYTES, 2 * TRAIN_BYTES):
         raise ValueError("training budget must be 8 MiB or 16 MiB")
+    if slot_assignment != "savings" and not palette96:
+        raise ValueError("experimental slot assignment requires --adaptive-palette-96")
     minimum = 3 if short_words else 4
     with input_path.open("rb") as source:
         counts = Counter()
@@ -133,6 +172,10 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
                             key=lambda byte: (frequencies[byte], byte))
             palette += bytes(chosen[:extra_count])
         words = choose_words(counts, len(palette) if short_words else 0, entry_limit)
+        if slot_assignment == "frequency":
+            words = promote_frequent_words(words, counts, len(palette))
+        elif slot_assignment == "joint":
+            words = optimize_dictionary(words, counts, len(palette))
         codes = {word: bytes((255, index)) for index, word in enumerate(words)}
         if palette:
             tokens = re.compile(rb"[A-Za-z]+|[" + re.escape(palette + MARKER) + b"]")
@@ -292,6 +335,8 @@ def main():
     forward.add_argument("--adaptive-palette-96", action="store_true")
     forward.add_argument("--distributed-training", action="store_true")
     forward.add_argument("--training-mib", choices=(8, 16), type=int, default=8)
+    forward.add_argument("--slot-assignment", choices=("savings", "frequency", "joint"),
+                         default="savings")
     reverse = subcommands.add_parser("decode")
     reverse.add_argument("codec", type=Path)
     reverse.add_argument("artifact", type=Path)
@@ -308,7 +353,8 @@ def main():
                     short_words=args.three_letter_words, expanded=args.expanded_palette,
                     entry_limit=args.entry_limit, adaptive=args.adaptive_palette,
                     distributed=args.distributed_training,
-                    palette96=args.adaptive_palette_96, training_bytes=args.training_mib << 20)
+                    palette96=args.adaptive_palette_96, training_bytes=args.training_mib << 20,
+                    slot_assignment=args.slot_assignment)
         elif args.operation == "decode":
             decode(args.codec, args.artifact, args.max_output, sys.stdout.buffer, args.scratch)
         else:

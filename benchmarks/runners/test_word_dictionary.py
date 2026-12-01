@@ -1,6 +1,7 @@
 """Test the experimental word dictionary stream transform."""
 
 from io import BytesIO
+from itertools import permutations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -96,6 +97,31 @@ class WordDictionaryTests(unittest.TestCase):
         limited = dictionary.choose_words(counts, len(dictionary.EXPANDED_BYTES), 96)
         self.assertEqual(limited, full[:96])
         self.assertEqual(len(limited), 96)
+
+    def test_frequency_assignment_preserves_membership_and_short_only_words(self):
+        words = [b"lengthy", b"tag", b"quick", b"often"]
+        counts = dict(zip(words, (20, 1, 21, 22)))
+        self.assertEqual(dictionary.promote_frequent_words(words, counts, 2),
+                         [b"tag", b"often", b"lengthy", b"quick"])
+
+    def test_joint_assignment_matches_exhaustive_search(self):
+        counts = {b"one": 40, b"two": 30, b"many": 24, b"often": 20,
+                  b"example": 16, b"frequent": 15, b"placeholder": 2}
+
+        def score(words, short_slots):
+            return sum(counts[word] * (len(word) - (1 if index < short_slots else 2))
+                       - (len(word) + 1) for index, word in enumerate(words))
+
+        for short_slots in range(1, 4):
+            baseline = dictionary.choose_words(counts, short_slots, 4)
+            actual = dictionary.optimize_dictionary(baseline, counts, short_slots)
+            scores = (score(words, short_slots) for words in permutations(counts, 4)
+                      if all(len(word) >= 4 for word in words[short_slots:]))
+            with self.subTest(short_slots=short_slots):
+                self.assertEqual(len(actual), 4)
+                self.assertEqual(len(set(actual)), 4)
+                self.assertTrue(all(len(word) >= 4 for word in actual[short_slots:]))
+                self.assertEqual(score(actual, short_slots), max(scores))
 
     def test_adaptive_palette_rejects_duplicate_reserved_and_missing_bytes(self):
         extra = bytes(byte for byte in range(256) if byte not in dictionary.EXCLUDED)[:32]
