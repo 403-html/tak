@@ -18,6 +18,8 @@ class WordDictionaryTests(unittest.TestCase):
                              [b"aaaa", b"bbbb", b"cccc", b"dddd"])
             self.assertEqual(list(dictionary.training_blocks(BytesIO(data), True)),
                              [b"aaaa", b"bbbb", b"dddd", b"f"])
+            self.assertEqual(list(dictionary.training_blocks(BytesIO(data), True, 24)),
+                             [b"aaaa", b"bbbb", b"cccc", b"dddd", b"eeee", b"f"])
             self.assertEqual(list(dictionary.training_blocks(BytesIO(b"aaaa!"), True)),
                              [b"aaaa", b"!"])
 
