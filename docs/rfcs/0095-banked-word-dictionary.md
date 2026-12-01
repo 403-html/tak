@@ -1,6 +1,6 @@
 # RFC 0095: Bank two-byte word dictionary codes
 
-- Status: Full enwik9 verification in progress
+- Status: Retained for maximum-compression research selection
 - Date: 2026-12-01
 - Scope: Maximum-compression research
 - Format change: New research wrapper TWD9
@@ -66,3 +66,10 @@ streams restore exactly and meet the memory limit.
 Advance the sixteen-bank arm to full enwik9.
 
 [Experiment report](../../research/experiments/2026-12-01-banked-word-dictionary.md)
+
+## Full enwik9 result
+
+The sixteen-bank artifact uses 218,903,962 bytes and restores
+all 1,000,000,000 input bytes exactly. It saves 10,873,437
+bytes (4.732%) against RFC 0091 and is 3,229,766 bytes above
+xz -9. Both stages stay below 1 GiB peak process RSS.

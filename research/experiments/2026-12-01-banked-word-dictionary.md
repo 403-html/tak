@@ -39,3 +39,22 @@ Source `d934e90` with RFC 0095. OS, CPU, quota, memory limit,
 Rust and Python versions follow RFC 0088.
 
 [Raw screening rows](../../benchmarks/reports/raw/2026-12-01-banked-word-dictionary-screen.tsv)
+
+## Full enwik9 verification
+
+| Banks | Complete bytes | Encode s | Encode MB/s | Encode peak process KiB | Decode and compare s | Decode and compare MB/s | Decode peak process KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 16 | 218,903,962 | 1407.308 | 0.711 | 280,004 | 417.973 | 2.392 | 108,192 |
+
+The candidate changes the complete size by -10,873,437 bytes
+relative to RFC 0091. It restores all 1,000,000,000 bytes exactly.
+Its signed distances are +3,229,766 bytes to xz -9,
+-16,424,977 bytes to Zstandard -19, and +21,903,962
+bytes to the nominal 197 MB M2 threshold. The 5 MB band above xz
+ends at 220,674,196 bytes. The candidate is -1,770,234
+bytes relative to that bound. The selected full encode includes no
+other candidate. One run per direction.
+The RFC 0096 screens and full trial overlapped on CPU 2.
+Treat timing as descriptive.
+
+[Raw full-corpus row](../../benchmarks/reports/raw/2026-12-01-banked-word-dictionary-enwik9.tsv)
