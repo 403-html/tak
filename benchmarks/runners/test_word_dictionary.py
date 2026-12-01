@@ -84,6 +84,32 @@ class WordDictionaryTests(unittest.TestCase):
         self.assertEqual(limited, full[:96])
         self.assertEqual(len(limited), 96)
 
+    def test_adaptive_palette_rejects_duplicate_reserved_and_missing_bytes(self):
+        extra = bytes(byte for byte in range(256) if byte not in dictionary.EXCLUDED)[:32]
+        self.assertEqual(dictionary.read_palette(BytesIO(extra), dictionary.ADAPTIVE_MAGIC),
+                         dictionary.EXPANDED_BYTES + extra)
+        for invalid in (extra[:-1], extra[:-1] + extra[:1], extra[:-1] + b"\xff"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                dictionary.read_palette(BytesIO(invalid), dictionary.ADAPTIVE_MAGIC)
+
+    def test_adaptive_prepare_and_restore(self):
+        original = b"example the example " + bytes(range(256))
+        with TemporaryDirectory() as directory:
+            path = Path(directory)
+            source, raw, header = (path / name for name in ("source", "raw", "header"))
+            source.write_bytes(original)
+            dictionary.prepare(source, raw, header, adaptive=True)
+            with header.open("rb") as encoded_header:
+                length, crc, words = dictionary.read_header(
+                    encoded_header, len(original), magic=dictionary.ADAPTIVE_MAGIC
+                )
+                palette = dictionary.read_palette(encoded_header, dictionary.ADAPTIVE_MAGIC)
+                self.assertEqual(encoded_header.read(), b"")
+            output = BytesIO()
+            dictionary.restore(BytesIO(raw.read_bytes()), output, length, crc, words,
+                               compact=True, palette=palette)
+            self.assertEqual(output.getvalue(), original)
+
     def test_three_letter_entries_require_a_compact_short_slot(self):
         prefix = dictionary.HEADER.pack(dictionary.COMPACT_MAGIC, 0, 0, 1)
         self.assertEqual(dictionary.read_header(

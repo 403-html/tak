@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and decode experimental TWD2, TWD3 and TWD4 artifacts around the TK32 codec."""
+"""Prepare and decode experimental word-dictionary artifacts around the TK32 codec."""
 
 import argparse
 from collections import Counter
@@ -21,8 +21,15 @@ MAGIC = b"TWD2"
 COMPACT_MAGIC = b"TWD3"
 SHORT_BYTES = bytes((0xC0, 0xC1, *range(0xF5, 0xFF)))
 EXPANDED_MAGIC = b"TWD4"
+ADAPTIVE_MAGIC = b"TWD6"
 EXPANDED_BYTES = SHORT_BYTES + bytes(range(9)) + bytes(range(14, 25))
-PALETTES = {MAGIC: b"", COMPACT_MAGIC: SHORT_BYTES, EXPANDED_MAGIC: EXPANDED_BYTES}
+PALETTES = {
+    MAGIC: b"", COMPACT_MAGIC: SHORT_BYTES,
+    EXPANDED_MAGIC: EXPANDED_BYTES, ADAPTIVE_MAGIC: EXPANDED_BYTES,
+}
+ADAPTIVE_BYTES = 32
+EXCLUDED = set(EXPANDED_BYTES + MARKER + b" \t\n\v\f\r"
+               + b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
 HEADER = struct.Struct("<4sQIB")
 WORD = re.compile(rb"[A-Za-z]+")
 
@@ -39,6 +46,20 @@ def read_exact(source, length):
     return data
 
 
+def short_slot_count(magic):
+    return len(PALETTES[magic]) + (ADAPTIVE_BYTES if magic == ADAPTIVE_MAGIC else 0)
+
+
+def read_palette(source, magic):
+    fixed = PALETTES[magic]
+    if magic != ADAPTIVE_MAGIC:
+        return fixed
+    extra = read_exact(source, ADAPTIVE_BYTES)
+    if len(set(extra)) != ADAPTIVE_BYTES or EXCLUDED.intersection(extra):
+        raise ValueError("invalid adaptive palette")
+    return fixed + extra
+
+
 def choose_words(counts, short_slots, entry_limit=255):
     short = []
     if short_slots:
@@ -52,24 +73,37 @@ def choose_words(counts, short_slots, entry_limit=255):
 
 
 def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
-            compact=False, short_words=False, expanded=False, entry_limit=255):
-    if expanded:
+            compact=False, short_words=False, expanded=False, entry_limit=255, adaptive=False):
+    if expanded or adaptive:
         compact = short_words = True
-    magic = EXPANDED_MAGIC if expanded else COMPACT_MAGIC if compact else MAGIC
+    magic = MAGIC
+    if compact:
+        magic = COMPACT_MAGIC
+    if expanded:
+        magic = EXPANDED_MAGIC
+    if adaptive:
+        magic = ADAPTIVE_MAGIC
     palette = PALETTES[magic]
     if short_words and not compact:
         raise ValueError("--three-letter-words requires --short-codes")
-    if not max(1, len(palette)) <= entry_limit <= 255:
+    if not max(1, short_slot_count(magic)) <= entry_limit <= 255:
         raise ValueError("dictionary entry limit outside the supported range")
     minimum = 3 if short_words else 4
     with input_path.open("rb") as source:
         counts = Counter()
+        frequencies = Counter() if adaptive else None
         for _ in range(TRAIN_BYTES // BLOCK_BYTES):
             block = source.read(BLOCK_BYTES)
             if not block:
                 break
+            if frequencies is not None:
+                frequencies.update(block)
             words = (word for word in WORD.findall(block) if minimum <= len(word) <= 32)
             counts.update(set(words) if block_coverage else words)
+        if adaptive:
+            chosen = sorted((byte for byte in range(256) if byte not in EXCLUDED),
+                            key=lambda byte: (frequencies[byte], byte))
+            palette += bytes(chosen[:ADAPTIVE_BYTES])
         words = choose_words(counts, len(palette) if short_words else 0, entry_limit)
         codes = {word: bytes((255, index)) for index, word in enumerate(words)}
         if palette:
@@ -96,6 +130,8 @@ def prepare(input_path, transformed_path, header_path, *, block_coverage=False,
         for word in words:
             header.write(bytes((len(word),)))
             header.write(word)
+        if adaptive:
+            header.write(palette[-ADAPTIVE_BYTES:])
 
 
 def read_header(source, limit, *, magic=MAGIC):
@@ -107,7 +143,7 @@ def read_header(source, limit, *, magic=MAGIC):
     words = []
     for index in range(count):
         word_length = read_exact(source, 1)[0]
-        minimum = 3 if index < len(PALETTES[magic]) else 4
+        minimum = 3 if index < short_slot_count(magic) else 4
         if not minimum <= word_length <= 32:
             raise ValueError("invalid TWD2 word length")
         word = read_exact(source, word_length)
@@ -179,7 +215,7 @@ def decode(codec, artifact, limit, output, scratch):
             raise ValueError("invalid word dictionary magic")
         source.seek(0)
         length, crc, words = read_header(source, limit, magic=magic)
-        palette = PALETTES[magic]
+        palette = read_palette(source, magic)
         maximum = min(2 * length, MAX_OUTPUT)
         if scratch is None:
             decode_payload(codec, artifact, maximum, output, length, crc, words,
@@ -224,6 +260,7 @@ def main():
     forward.add_argument("--three-letter-words", action="store_true")
     forward.add_argument("--expanded-palette", action="store_true")
     forward.add_argument("--entry-limit", type=int, default=255)
+    forward.add_argument("--adaptive-palette", action="store_true")
     reverse = subcommands.add_parser("decode")
     reverse.add_argument("codec", type=Path)
     reverse.add_argument("artifact", type=Path)
@@ -238,7 +275,7 @@ def main():
             prepare(args.input, args.transformed, args.header,
                     block_coverage=args.block_coverage, compact=args.short_codes,
                     short_words=args.three_letter_words, expanded=args.expanded_palette,
-                    entry_limit=args.entry_limit)
+                    entry_limit=args.entry_limit, adaptive=args.adaptive_palette)
         elif args.operation == "decode":
             decode(args.codec, args.artifact, args.max_output, sys.stdout.buffer, args.scratch)
         else:
