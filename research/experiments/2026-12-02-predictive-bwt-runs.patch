@@ -1,0 +1,208 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -278,0 +279,91 @@
++const HASH_BITS: usize = 20;
++const MIN_COPY: usize = 32;
++
++fn predictor(table: &mut [u32], history: &[u8], at: usize) -> Option<usize> {
++    if at < 8 {
++        return None;
++    }
++    let bytes = u64::from_le_bytes(history[at - 8..at].try_into().expect("eight bytes"));
++    let slot = (bytes.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - HASH_BITS)) as usize;
++    let previous = table[slot];
++    table[slot] = (at + 1) as u32;
++    (previous as usize).checked_sub(1)
++}
++
++fn predict_encode(input: &[u8], marker: u8) -> Vec<u8> {
++    let mut output = Vec::with_capacity(input.len());
++    let mut table = vec![0; 1 << HASH_BITS];
++    let mut at = 0;
++    while at < input.len() {
++        let length = predictor(&mut table, input, at).map_or(0, |source| {
++            input[at..]
++                .iter()
++                .zip(&input[source..])
++                .take_while(|(a, b)| a == b)
++                .count()
++        });
++        if length >= MIN_COPY {
++            output.push(marker);
++            let mut value = length - MIN_COPY + 1;
++            while value >= 128 {
++                output.push((value as u8 & 127) | 128);
++                value >>= 7;
++            }
++            output.push(value as u8);
++            at += length;
++        } else {
++            output.push(input[at]);
++            if input[at] == marker {
++                output.push(0);
++            }
++            at += 1;
++        }
++    }
++    output
++}
++
++fn predict_decode(input: &[u8], extent: usize, marker: u8) -> Result<Vec<u8>, &'static str> {
++    let mut output = Vec::with_capacity(extent);
++    let mut table = vec![0; 1 << HASH_BITS];
++    let mut raw = input.iter().copied();
++    while let Some(byte) = raw.next() {
++        let at = output.len();
++        if at >= extent {
++            return Err("predictor output exceeds extent");
++        }
++        let source = predictor(&mut table, &output, at);
++        if byte != marker {
++            output.push(byte);
++            continue;
++        }
++        let mut code = raw.next().ok_or("truncated predictor escape")?;
++        if code == 0 {
++            output.push(marker);
++            continue;
++        }
++        let mut value = usize::from(code & 127);
++        for shift in [7, 14, 21] {
++            if code < 128 {
++                break;
++            }
++            code = raw.next().ok_or("truncated predictor length")?;
++            value |= usize::from(code & 127) << shift;
++            if code == 0 {
++                return Err("noncanonical predictor length");
++            }
++        }
++        let length = value + MIN_COPY - 1;
++        let source = source.ok_or("missing predictor history")?;
++        if code >= 128 || length > extent - at {
++            return Err("invalid predicted length");
++        }
++        for index in source..source + length {
++            output.push(output[index]);
++        }
++    }
++    if output.len() != extent {
++        return Err("predictor output extent mismatch");
++    }
++    Ok(output)
++}
++
+@@ -294 +385,11 @@
+-        _ => return Err("expected encode INPUT OUTPUT or decode INPUT OUTPUT SIZE".into()),
++        [mode, _, _, marker] if mode == "predict-encode" && input.len() <= MAX_BLOCK => {
++            predict_encode(&input, marker.parse()?)
++        }
++        [mode, _, _, size, marker] if mode == "predict-decode" && input.len() <= MAX_BLOCK => {
++            let size: usize = size.parse()?;
++            if size > MAX_BLOCK {
++                return Err("invalid predictor output extent".into());
++            }
++            predict_decode(&input, size, marker.parse()?)?
++        }
++        _ => return Err("invalid entropy or predictor command".into()),
+--- a/benchmarks/runners/block_runs.py
++++ b/benchmarks/runners/block_runs.py
+@@ -2,0 +3 @@
++from collections import Counter
+@@ -11 +12 @@
+-MAGIC = b"TBR1"
++MAGIC = b"TBR2"
+@@ -13 +14 @@
+-BLOCK = struct.Struct("<IIII")
++BLOCK = struct.Struct("<IIIIIBB")
+@@ -32 +33 @@
+-        raise ValueError("truncated TBR1 artifact")
++        raise ValueError("truncated TBR2 artifact")
+@@ -39,2 +40,2 @@
+-        raise ValueError("TBR1 source too large")
+-    raw, coded = scratch / "sort", scratch / "code"
++        raise ValueError("TBR2 source too large")
++    raw, coded, pred = (scratch / name for name in ("sort", "code", "predicted"))
+@@ -48,3 +49,14 @@
+-            data_buf = (c.c_uint8 * length).from_buffer(data)
+-            workspace = (c.c_int32 * length)()
+-            primary = library.libsais_bwt(data_buf, data_buf, workspace, length, 0, None)
++            counts = Counter(data)
++            marker = min(range(256), key=lambda byte: (counts[byte], byte))
++            raw.write_bytes(data)
++            subprocess.run([runner, "predict-encode", raw, pred, str(marker)], check=True)
++            sorted_len = pred.stat().st_size
++            predicted = int(sorted_len < length)
++            if predicted:
++                data = bytearray(pred.read_bytes())
++            else:
++                sorted_len, marker = length, 0
++            pred.unlink()
++            data_buf = (c.c_uint8 * sorted_len).from_buffer(data)
++            workspace = (c.c_int32 * sorted_len)()
++            primary = library.libsais_bwt(data_buf, data_buf, workspace, sorted_len, 0, None)
+@@ -52 +64 @@
+-            if not 1 <= primary <= length:
++            if not 1 <= primary <= sorted_len:
+@@ -57,3 +69,3 @@
+-            if not 1 <= len(encoded) <= 2 * length + 8:
+-                raise ValueError("TBR1 compressed block too large")
+-            output.write(BLOCK.pack(length, primary, len(encoded), crc))
++            if not 1 <= len(encoded) <= 2 * sorted_len + 8:
++                raise ValueError("TBR2 compressed block too large")
++            output.write(BLOCK.pack(length, sorted_len, primary, len(encoded), crc, predicted, marker))
+@@ -65 +77 @@
+-            raise ValueError("TBR1 input grew during encode")
++            raise ValueError("TBR2 input grew during encode")
+@@ -69 +81 @@
+-    coded, raw = scratch / "code", scratch / "sort"
++    coded, raw, pred = (scratch / name for name in ("code", "sort", "predicted"))
+@@ -73 +85 @@
+-            raise ValueError("invalid TBR1 header or output limit")
++            raise ValueError("invalid TBR2 header or output limit")
+@@ -75,4 +87,9 @@
+-            length, primary, code_len, crc = BLOCK.unpack(read_exact(source, BLOCK.size))
+-            if (length != min(remaining, BLOCK_BYTES) or not 1 <= primary <= length
+-                    or not 1 <= code_len <= 2 * length + 8):
+-                raise ValueError("invalid TBR1 block")
++            length, sorted_len, primary, code_len, crc, predicted, marker = BLOCK.unpack(
++                read_exact(source, BLOCK.size)
++            )
++            if (length != min(remaining, BLOCK_BYTES) or predicted not in (0, 1)
++                    or (predicted and not 1 <= sorted_len < length)
++                    or (not predicted and (sorted_len != length or marker))
++                    or not 1 <= primary <= sorted_len
++                    or not 1 <= code_len <= 2 * sorted_len + 8):
++                raise ValueError("invalid TBR2 block")
+@@ -80 +97 @@
+-            subprocess.run([runner, "decode", coded, raw, str(length)], check=True)
++            subprocess.run([runner, "decode", coded, raw, str(sorted_len)], check=True)
+@@ -82 +99 @@
+-                data = bytearray(read_exact(block, length))
++                data = bytearray(read_exact(block, sorted_len))
+@@ -85,3 +102,3 @@
+-            data_buf = (c.c_uint8 * length).from_buffer(data)
+-            workspace = (c.c_int32 * (length + 1))()
+-            if library.libsais_unbwt(data_buf, data_buf, workspace, length, None, primary) != 0:
++            data_buf = (c.c_uint8 * sorted_len).from_buffer(data)
++            workspace = (c.c_int32 * (sorted_len + 1))()
++            if library.libsais_unbwt(data_buf, data_buf, workspace, sorted_len, None, primary) != 0:
+@@ -89,0 +107,9 @@
++            if predicted:
++                raw.write_bytes(data)
++                subprocess.run([runner, "predict-decode", raw, pred, str(length), str(marker)],
++                               check=True)
++                with pred.open("rb") as decoded:
++                    data = read_exact(decoded, length)
++                    if decoded.read(1):
++                        raise ValueError("oversized predictor output")
++                pred.unlink()
+@@ -91 +117 @@
+-                raise ValueError("TBR1 checksum mismatch")
++                raise ValueError("TBR2 checksum mismatch")
+@@ -97 +123 @@
+-            raise ValueError("extra data after TBR1 stream")
++            raise ValueError("extra data after TBR2 stream")
+@@ -109 +135 @@
+-            raise ValueError("invalid TBR1 command")
++            raise ValueError("invalid TBR2 command")
