@@ -1,6 +1,6 @@
 # RFC 0097: Measure TWD9 dictionary costs on longer inputs
 
-- Status: Full enwik9 verification in progress
+- Status: Retained for maximum-compression research selection
 - Date: 2026-12-02
 - Scope: Maximum-compression encoder research
 - Format change: None
@@ -32,3 +32,11 @@ six artifacts restore exactly. Peak process RSS stays below
 1 GiB. Advance 64 banks to full enwik9.
 
 [Experiment report](../../research/experiments/2026-12-02-twd9-dictionary-amortization.md)
+
+## Full enwik9 result
+
+The 64-bank artifact uses 212,697,919 bytes. It saves
+2,855,168 bytes against RFC 0096 and is 672,981 bytes below
+stock `xz -9 -T1`. All 1,000,000,000 input bytes restore
+exactly. Both stages meet the 1 GiB peak process RSS limit.
+The gap to the tuned xz reference is 13,262,383 bytes.

@@ -1,6 +1,6 @@
 # RFC 0096: Increase the TWD9 dictionary capacity
 
-- Status: Retained for maximum-compression research selection
+- Status: Verified on full enwik9 and superseded there by RFC 0097
 - Date: 2026-12-01
 - Scope: Maximum-compression encoder research
 - Format change: Add two permitted bank counts to the experimental TWD9 wrapper
