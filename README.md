@@ -36,8 +36,8 @@ restored every byte exactly.
 | Compressor | Calgary bytes | enwik9 bytes |
 |---|---:|---:|
 | **TAK** | **845,335** | **196,977,201** |
-| xz -9 -T1 | 885,716 | 213,370,900 |
 | xz -9e -T1 with 512 MiB dictionary | — | 199,435,536 |
+| xz -9 -T1 | 885,716 | 213,370,900 |
 | Zstandard -19 | 921,073 | 235,328,939 |
 | gzip -9 | 1,059,335 | 322,591,988 |
 
