@@ -23,3 +23,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+      - name: Test experimental BWT run decoder
+        shell: bash
+        run: |
+          rustc --edition 2024 --test benchmarks/runners/block_run_model.rs -o block-run-tests.exe
+          ./block-run-tests.exe

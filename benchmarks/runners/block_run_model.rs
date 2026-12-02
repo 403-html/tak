@@ -10,6 +10,9 @@ enum Profile {
     Base,
     Front,
     Large,
+    Additive,
+    Interaction,
+    Mixture,
 }
 
 impl Profile {
@@ -17,13 +20,19 @@ impl Profile {
         match name {
             "TBR1" => Ok(Self::Base),
             "TBR3" => Ok(Self::Front),
+            "TBM9" => Ok(Self::Mixture),
+            "TBA8" => Ok(Self::Additive),
+            "TBT8" => Ok(Self::Interaction),
             "TBR4" => Ok(Self::Large),
             _ => Err("unsupported run model profile"),
         }
     }
 
     fn max_block(self) -> usize {
-        if matches!(self, Self::Large) {
+        if matches!(
+            self,
+            Self::Large | Self::Additive | Self::Interaction | Self::Mixture
+        ) {
             MAX_BLOCK
         } else {
             MAX_BLOCK / 2
@@ -209,7 +218,76 @@ fn blend_bit(
     bit
 }
 
+struct ReturnModel {
+    dense: Vec<[u16; 2]>,
+    front_bias: Vec<i32>,
+    older_bias: Vec<i32>,
+    front_core: Vec<[i32; 4]>,
+    older_core: Vec<[i32; 4]>,
+    interaction: bool,
+}
+
+impl ReturnModel {
+    fn new(interaction: bool) -> Self {
+        Self {
+            dense: vec![[0; 2]; 64 * 64 * 16],
+            front_bias: vec![0; 64 * 16],
+            older_bias: vec![0; 64],
+            front_core: vec![[0; 4]; 64 * 16],
+            older_core: (0..64u32)
+                .map(|i| {
+                    std::array::from_fn(|k| {
+                        let h = (i + 1).wrapping_mul(2654435761).rotate_left(7 * k as u32);
+                        if h >> 31 == 0 { -64 } else { 64 }
+                    })
+                })
+                .collect(),
+            interaction,
+        }
+    }
+
+    fn predict(&self, general: u16, front: usize, older: usize) -> (i32, u16) {
+        let row = self.dense[front * 64 + older];
+        let left = self.front_core[front];
+        let right = self.older_core[older];
+        let product = if self.interaction {
+            left.iter().zip(right).map(|(a, b)| a * b).sum::<i32>() / 64
+        } else {
+            0
+        };
+        let prior =
+            (i32::from(general) + self.front_bias[front] + self.older_bias[older] + product)
+                .clamp(1, 4095);
+        let p = ((16 * prior + i32::from(row[0]) * 4096) / (16 + i32::from(row[0] + row[1])))
+            .clamp(1, 4095) as u16;
+        (prior, p)
+    }
+
+    fn observe(&mut self, front: usize, older: usize, prior: i32, bit: bool) {
+        let row = &mut self.dense[front * 64 + older];
+        let left = self.front_core[front];
+        let right = self.older_core[older];
+        let error = if bit { -prior } else { 4096 - prior };
+        self.front_bias[front] = (self.front_bias[front] + error / 64).clamp(-2048, 2048);
+        self.older_bias[older] = (self.older_bias[older] + error / 128).clamp(-2048, 2048);
+        if self.interaction {
+            for k in 0..4 {
+                self.front_core[front][k] = (left[k] + error * right[k] / 16384).clamp(-256, 256);
+                self.older_core[older][k] = (right[k] + error * left[k] / 32768).clamp(-256, 256);
+            }
+        }
+        row[usize::from(bit)] += 1;
+        if row[0] + row[1] >= 256 {
+            row[0] /= 2;
+            row[1] /= 2;
+        }
+    }
+}
+
 struct Runs {
+    returns: Option<ReturnModel>,
+    additive: Option<ReturnModel>,
+    weight: u64,
     rank_magnitude: Vec<u16>,
     rank_bits: Vec<u16>,
     front: Option<FrontContexts>,
@@ -226,6 +304,13 @@ impl Runs {
         let length_cap = profile.max_block().ilog2() as usize;
         let width = length_cap + 1;
         Self {
+            additive: matches!(profile, Profile::Mixture).then(|| ReturnModel::new(false)),
+            weight: 32768,
+            returns: matches!(
+                profile,
+                Profile::Additive | Profile::Interaction | Profile::Mixture
+            )
+            .then(|| ReturnModel::new(matches!(profile, Profile::Interaction | Profile::Mixture))),
             rank_magnitude: vec![INITIAL; 9 * 8 * 9],
             rank_bits: vec![INITIAL; 9 * 8 * 512],
             front: matches!(profile, Profile::Front).then(|| FrontContexts {
@@ -248,7 +333,32 @@ impl Runs {
         let mut level = 0;
         while level < 8 {
             let general = &mut self.rank_magnitude[context * 9 + level];
-            let bit = if let Some(model) = &mut self.front {
+            let bit = if let Some(model) = self.returns.as_mut().filter(|_| level == 0) {
+                let state = self.rank_log.min(3) * 4 + self.length_log.min(3);
+                let i = usize::from(self.order[0] & 63) * 16 + state;
+                let o = usize::from(self.order[1] & 63);
+                let (prior, tensor) = model.predict(*general, i, o);
+                let bit = if let Some(additive) = &mut self.additive {
+                    let (base_prior, base) = additive.predict(*general, i, o);
+                    let tw = self.weight;
+                    let aw = 65536 - tw;
+                    let mut p =
+                        ((tw * u64::from(tensor) + aw * u64::from(base) + 32768) / 65536) as u16;
+                    let bit = coder.bit(&mut p, level < log);
+                    let likelihood = |p: u16| u64::from(if bit { 4096 - p } else { p });
+                    let evidence = tw * likelihood(tensor);
+                    let total = evidence + aw * likelihood(base);
+                    self.weight = ((65536 * evidence + total / 2) / total).clamp(1, 65535);
+                    additive.observe(i, o, base_prior, bit);
+                    bit
+                } else {
+                    let mut p = tensor;
+                    coder.bit(&mut p, level < log)
+                };
+                model.observe(i, o, prior, bit);
+                adapt(general, bit);
+                bit
+            } else if let Some(model) = &mut self.front {
                 blend_bit(
                     coder,
                     general,
@@ -424,6 +534,18 @@ mod tests {
     use super::{Profile, decode, encode};
 
     #[test]
+    fn mixture_decodes_rfc_0109_vector() {
+        let sorted = b"FEDDCCCCBBBBBBBBAAAAAAAAAAAAAAAA";
+        let payload = [
+            0xfc, 0x3b, 0xf0, 0xcf, 0xb7, 0x7b, 0x60, 0x56, 0x2c, 0xf8, 0x42, 0xf7, 0x22,
+        ];
+        assert_eq!(
+            decode(&payload, sorted.len(), Profile::Mixture).unwrap(),
+            sorted
+        );
+    }
+
+    #[test]
     fn trace_records_the_older_run_without_changing_the_payload() {
         let input = b"ABAC";
         let mut trace = Vec::new();
@@ -446,7 +568,14 @@ mod tests {
         input.extend(0..=255);
         input.extend([0; 257]);
         input.extend([255, 0, 0, 0]);
-        for profile in [Profile::Base, Profile::Front, Profile::Large] {
+        for profile in [
+            Profile::Base,
+            Profile::Front,
+            Profile::Large,
+            Profile::Additive,
+            Profile::Interaction,
+            Profile::Mixture,
+        ] {
             let payload = encode(&input, profile, None);
             assert_eq!(decode(&payload, input.len(), profile).unwrap(), input);
             assert!(decode(&[], input.len(), profile).is_err());
