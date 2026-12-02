@@ -1,0 +1,13 @@
+--- a/benchmarks/runners/banked_dictionary.py
++++ b/benchmarks/runners/banked_dictionary.py
+@@ -24 +24 @@
+-def prepare(input_path, transformed_path, header_path, bank_count):
++def prepare(input_path, transformed_path, header_path, bank_count, training_bytes=2 * TRAIN_BYTES):
+@@ -28 +28 @@
+-        for block in training_blocks(source, True, 2 * TRAIN_BYTES):
++        for block in training_blocks(source, True, training_bytes):
+@@ -161,0 +162 @@
++    pack.add_argument("--training-mib", type=int, choices=(16, 64), default=16)
+@@ -169 +170 @@
+-            prepare(args.input, args.transformed, args.header, args.banks)
++            prepare(args.input, args.transformed, args.header, args.banks, args.training_mib << 20)
