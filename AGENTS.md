@@ -15,9 +15,11 @@ Set a strict search budget for general-purpose encoder profiles and
 prioritize decode speed. Maximum-compression profiles may spend more
 time searching. Prefer a common validated decoder for both profiles.
 
-Tensor networks are a research direction, not a required product feature. Do
-not describe a tensor result as an improvement until complete artifacts beat
-the relevant classical control under the same method.
+Now that TAK has reached M2, prioritize tensor-network experiments. Use the
+retained classical codec as the benchmark control. Start each tensor RFC with
+a specific dependency beyond the adjacent-byte bigram. Require ablations,
+complete artifact accounting, exact restoration, and independent transfer
+checks before selecting a tensor model.
 
 ## Research rules
 

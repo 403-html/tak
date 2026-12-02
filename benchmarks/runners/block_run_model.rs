@@ -314,10 +314,11 @@ impl Runs {
     }
 }
 
-fn encode(input: &[u8], profile: Profile) -> Vec<u8> {
+fn encode(input: &[u8], profile: Profile, mut trace: Option<&mut Vec<u8>>) -> Vec<u8> {
     let mut coder = Encoder::new();
     let mut model = Runs::new(profile);
     let mut at = 0;
+    let mut previous_runs = 0;
     while let Some(&symbol) = input.get(at) {
         let length = input[at..]
             .iter()
@@ -328,6 +329,22 @@ fn encode(input: &[u8], profile: Profile) -> Vec<u8> {
             .iter()
             .position(|&byte| byte == symbol)
             .expect("permutation");
+        if let Some(output) = &mut trace {
+            if previous_runs >= 2 {
+                let context = model.rank_log * 8 + model.length_log.min(7);
+                let state = model.rank_log.min(3) * 4 + model.length_log.min(3);
+                let front = u32::from(model.order[0] & 63);
+                let older = u32::from(model.order[1] & 63);
+                let probability = u32::from(model.rank_magnitude[context * 9]);
+                let event = front
+                    | (older << 6)
+                    | ((state as u32) << 12)
+                    | (probability << 16)
+                    | (u32::from(rank > 1) << 28);
+                output.extend_from_slice(&event.to_le_bytes());
+            }
+            previous_runs += 1;
+        }
         model.rank(&mut coder, rank + usize::from(at == 0));
         model.symbol(rank);
         model.length(&mut coder, length, symbol);
@@ -360,7 +377,7 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if args.len() < 4 || fs::metadata(&args[1])?.len() > 2 * MAX_BLOCK as u64 + 8 {
+    if args.len() < 3 || fs::metadata(&args[1])?.len() > 2 * MAX_BLOCK as u64 + 8 {
         return Err("invalid run input extent".into());
     }
     let input = fs::read(&args[1])?;
@@ -370,7 +387,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if input.len() > profile.max_block() {
                 return Err("invalid run input extent".into());
             }
-            encode(&input, profile)
+            encode(&input, profile, None)
+        }
+        [mode, _, _] if mode == "trace-rank" && input.len() <= Profile::Large.max_block() => {
+            let mut trace = Vec::new();
+            encode(&input, Profile::Large, Some(&mut trace));
+            trace
         }
         [mode, _, _, size, profile] if mode == "decode" => {
             let profile = Profile::parse(profile)?;
@@ -382,7 +404,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => {
             return Err(
-                "expected encode INPUT OUTPUT PROFILE or decode INPUT OUTPUT SIZE PROFILE".into(),
+                "expected encode INPUT OUTPUT PROFILE, decode INPUT OUTPUT SIZE PROFILE, or trace-rank INPUT OUTPUT".into(),
             );
         }
     };
@@ -408,7 +430,7 @@ mod tests {
         input.extend([0; 257]);
         input.extend([255, 0, 0, 0]);
         for profile in [Profile::Base, Profile::Front, Profile::Large] {
-            let payload = encode(&input, profile);
+            let payload = encode(&input, profile, None);
             assert_eq!(decode(&payload, input.len(), profile).unwrap(), input);
             assert!(decode(&[], input.len(), profile).is_err());
         }
