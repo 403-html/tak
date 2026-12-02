@@ -1,0 +1,112 @@
+"""Experimental block sorting with the independent TAK run model."""
+
+import ctypes as c
+from pathlib import Path
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import zlib
+
+BLOCK_SIZES = {b"TBR1": 64 << 20, b"TBR3": 64 << 20, b"TBR4": 128 << 20}
+HEADER = struct.Struct("<4sQ")
+BLOCK = struct.Struct("<IIII")
+MAX_OUTPUT = (1 << 32) - 1
+BYTE_PTR = c.POINTER(c.c_uint8)
+INDEX_PTR = c.POINTER(c.c_int32)
+
+
+def load(path):
+    library = c.CDLL(str(Path(path).resolve()))
+    library.libsais_bwt.argtypes = [BYTE_PTR, BYTE_PTR, INDEX_PTR, c.c_int32, c.c_int32, INDEX_PTR]
+    library.libsais_bwt.restype = c.c_int32
+    library.libsais_unbwt.argtypes = [BYTE_PTR, BYTE_PTR, INDEX_PTR, c.c_int32, INDEX_PTR, c.c_int32]
+    library.libsais_unbwt.restype = c.c_int32
+    return library
+
+
+def read_exact(source, length):
+    data = source.read(length)
+    if len(data) != length:
+        raise ValueError("truncated TBR artifact")
+    return data
+
+
+def encode(library, runner, source, artifact, scratch, magic=b"TBR1"):
+    if magic not in BLOCK_SIZES:
+        raise ValueError("unsupported TBR profile")
+    block_size = BLOCK_SIZES[magic]
+    size = source.stat().st_size
+    if not 0 <= size <= MAX_OUTPUT:
+        raise ValueError("TBR source too large")
+    raw, coded = scratch / "sort", scratch / "code"
+    with source.open("rb") as input_file, artifact.open("xb") as output:
+        output.write(HEADER.pack(magic, size))
+        remaining = size
+        while remaining:
+            length = min(block_size, remaining)
+            data = bytearray(read_exact(input_file, length))
+            crc = zlib.crc32(data)
+            data_buf = (c.c_uint8 * length).from_buffer(data)
+            workspace = (c.c_int32 * length)()
+            primary = library.libsais_bwt(data_buf, data_buf, workspace, length, 0, None)
+            del workspace
+            if not 1 <= primary <= length:
+                raise ValueError("BWT failed")
+            raw.write_bytes(data)
+            subprocess.run([runner, "encode", raw, coded, magic.decode("ascii")], check=True)
+            encoded = coded.read_bytes()
+            if not 1 <= len(encoded) <= 2 * length + 8:
+                raise ValueError("TBR compressed block too large")
+            output.write(BLOCK.pack(length, primary, len(encoded), crc))
+            output.write(encoded)
+            raw.unlink()
+            coded.unlink()
+            remaining -= length
+        if input_file.read(1):
+            raise ValueError("TBR input grew during encode")
+
+
+def decode(library, runner, artifact, restored, scratch, limit):
+    coded, raw = scratch / "code", scratch / "sort"
+    with artifact.open("rb") as source, restored.open("xb") as output:
+        magic, remaining = HEADER.unpack(read_exact(source, HEADER.size))
+        if magic not in BLOCK_SIZES or not remaining <= limit <= MAX_OUTPUT:
+            raise ValueError("invalid TBR header or output limit")
+        block_size = BLOCK_SIZES[magic]
+        while remaining:
+            length, primary, code_len, crc = BLOCK.unpack(read_exact(source, BLOCK.size))
+            if (length != min(remaining, block_size) or not 1 <= primary <= length
+                    or not 1 <= code_len <= 2 * length + 8):
+                raise ValueError("invalid TBR block")
+            coded.write_bytes(read_exact(source, code_len))
+            subprocess.run([runner, "decode", coded, raw, str(length), magic.decode("ascii")], check=True)
+            with raw.open("rb") as block:
+                data = bytearray(read_exact(block, length))
+                if block.read(1):
+                    raise ValueError("oversized decoded block")
+            data_buf = (c.c_uint8 * length).from_buffer(data)
+            workspace = (c.c_int32 * (length + 1))()
+            if library.libsais_unbwt(data_buf, data_buf, workspace, length, None, primary) != 0:
+                raise ValueError("inverse BWT failed")
+            del workspace
+            if zlib.crc32(data) != crc:
+                raise ValueError("TBR checksum mismatch")
+            output.write(data)
+            coded.unlink()
+            raw.unlink()
+            remaining -= length
+        if source.read(1):
+            raise ValueError("extra data after TBR stream")
+
+
+if __name__ == "__main__":
+    mode, shared, runner, source, target, *extent = sys.argv[1:]
+    with TemporaryDirectory(dir="/dev/shm") as directory:
+        args = load(shared), runner, Path(source), Path(target), Path(directory)
+        if mode == "encode" and len(extent) <= 1:
+            encode(*args, *(value.encode("ascii") for value in extent))
+        elif mode == "decode" and len(extent) == 1:
+            decode(*args, int(extent[0]))
+        else:
+            raise ValueError("invalid TBR command")

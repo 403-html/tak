@@ -1,0 +1,2 @@
+file	input_bytes	input_sha256	artifact_bytes	artifact_sha256	encode_seconds	encode_rss_kib	encode_user_s	encode_system_s	decode_compare_seconds	decode_rss_kib	decode_user_s	decode_system_s	exact
+enwik9	1000000000	159b85351e5f76e60cbe32e04c677847a9ecba3adc79addab6f4c6c7aa3744bc	202605093	0b5012e04c23db60546bde5472feb106849e78a795dadf97784a243b8e45aa37	109.844131315	374780	101.955826	7.261583	67.257193666	353440	58.127470	8.748027	true
