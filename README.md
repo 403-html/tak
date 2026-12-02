@@ -12,7 +12,7 @@ original files when trying the CLI.
 
 ## enwik9 (1 GB)
 
-![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 202.61 MB between M1 and M2.](docs/enwik9-milestones.svg)
+![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 196.98 MB between M2 and M3.](docs/enwik9-milestones.svg)
 
 <sub><strong>M1</strong> Smaller than gzip archives · <strong>M2</strong> Smaller than xz archives · <strong>M3</strong> Cut storage costs further · <strong>M4</strong> Approach specialist compressor sizes · <strong>M5</strong> Challenge the smallest archives</sub>
 
@@ -35,23 +35,23 @@ restored every byte exactly.
 
 | Compressor | Calgary bytes | enwik9 bytes |
 |---|---:|---:|
-| **TAK** | **847,314** | **202,605,093** |
+| **TAK** | **845,335** | **196,977,201** |
 | xz -9 -T1 | 885,716 | 213,370,900 |
 | xz -9e -T1 with 512 MiB dictionary | — | 199,435,536 |
 | Zstandard -19 | 921,073 | 235,328,939 |
 | gzip -9 | 1,059,335 | 322,591,988 |
 
-- **Calgary.** TAK uses 38,402 fewer bytes than single-threaded xz -9.
+- **Calgary.** TAK uses 40,381 fewer bytes than single-threaded xz -9.
   The selection uses the smallest complete verified artifact per file.
-  Selected encodes ran at 0.740 MB/s with 126,328 KiB peak RSS.
-  Recorded decode times give 1.576 MB/s with 48,672 KiB peak RSS.
-  [Calgary report](research/experiments/2026-12-02-adaptive-bwt-runs.md)
-- **enwik9.** TAK uses 32,723,846 fewer bytes than Zstandard -19.
-  It is 10,765,807 bytes below `xz -9 -T1`, 3,169,557 bytes above tuned xz,
-  and 5,605,093 bytes above M2. Encode ran at 9.104 MB/s with
-  374,780 KiB peak RSS. Decode with byte comparison ran
-  at 14.868 MB/s with 353,440 KiB peak RSS.
-  [enwik9 report](research/experiments/2026-12-02-adaptive-bwt-runs.md) · [xz reference runs](research/experiments/2026-12-01-enwik9-xz-references.md)
+  Selected encodes ran at 0.866 MB/s with 126,328 KiB peak RSS.
+  Recorded decode times give 1.831 MB/s with 48,672 KiB peak RSS.
+  [Calgary report](research/experiments/2026-12-02-bwt-front-conditioned-ranks.md)
+- **enwik9.** TAK uses 38,351,738 fewer bytes than Zstandard -19.
+  It is 16,393,699 bytes below `xz -9 -T1`, 2,458,335 bytes below tuned xz,
+  and 22,799 bytes below M2. Encode ran at 5.493 MB/s with
+  715,036 KiB peak RSS. Decode with byte comparison ran
+  at 8.297 MB/s with 694,740 KiB peak RSS.
+  [enwik9 report](research/experiments/2026-12-02-bwt-larger-blocks.md) · [xz reference runs](research/experiments/2026-12-01-enwik9-xz-references.md)
 
 ## Research and development
 

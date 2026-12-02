@@ -20,7 +20,7 @@ reference and motivates the independent run model in RFC 0101.
 Use the [RFC 0097 inputs](2026-12-02-twd9-dictionary-amortization.md)
 and all 18 RFC 0054 Calgary files. Build libbsc at
 `6542faafd0c235975e77e219c77f8227f770fe91` in release mode
-without OpenMP or CUDA. This run uses GCC/G++ with
+without OpenMP or CUDA. This run uses GCC/G++ 14.2.0 with
 `-O3 -march=native`. Run `bsc e INPUT OUTPUT -b64 -e2` and
 `bsc d OUTPUT RESTORED`. For the hybrid prepare the input
 with `banked_dictionary.py prepare --banks 64` and run the

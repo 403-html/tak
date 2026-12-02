@@ -1,6 +1,6 @@
 # RFC 0101: Code runs in block-sorted data
 
-- Status: Verified experimental result
+- Status: Verified and retained in the Calgary selection
 - Date: 2026-12-02
 - Scope: Maximum-compression encoder research
 - Format change: Experimental TBR1 wrapper
@@ -85,10 +85,19 @@ the split. One selects the interval from the split upward. Use
 ordinary half-range and middle-half arithmetic renormalization,
 consuming bits most significant first. Initialize the code value
 from 32 bits. The decoder may read at most 30 virtual zero bits
-after the payload. Apply the inverse libsais BWT with the
-one-based primary index. Check the original block CRC before
-writing the block. Reject truncation, invalid fields or checksum
-errors. This format has no TAK-C identifier.
+after the payload.
+
+To reverse the transform, insert a sentinel smaller than every
+byte at zero-based index equal to the primary field. Call this
+column L. Sort L into column F with stable ordering for ties.
+The map sends each position in L to the position of that same
+occurrence in F. Start at the sentinel position in L. Follow
+the map once for each output byte and take the byte in L at the
+resulting position. Write these bytes in reverse order. A valid
+cycle visits all original bytes before returning to the sentinel.
+Check the original block CRC before writing the block. Reject
+invalid fields, truncation and checksum errors. This format has
+no TAK-C identifier.
 
 ## Build and verification
 

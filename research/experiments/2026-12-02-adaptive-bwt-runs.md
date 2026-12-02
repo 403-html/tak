@@ -28,7 +28,7 @@ rows contain wall and CPU time and peak process RSS.
 
 Run one thread per command. Use Linux 6.18.57, Xeon Platinum
 8573C, a two-CPU quota and an 8 GiB cgroup memory limit.
-Use GCC/G++ to build libsais, Rust 1.85.0, and Python 3.12.14.
+Use GCC/G++ 14.2.0 to build libsais, Rust 1.85.0, and Python 3.12.14.
 The host ran independent screens on separate cores. Treat
 timing as descriptive screening data.
 
@@ -43,7 +43,7 @@ timing as descriptive screening data.
 
 All one billion bytes restore exactly. The complete file saves
 10,092,826 bytes from RFC 0097 and remains 3,169,557 bytes above
-tuned xz. The 2 MB band begins at a maximum of 201,435,536 bytes.
+tuned xz. Entering the 2 MB band requires 201,435,536 bytes or fewer.
 This single measured encode ran on CPU 1 and overlapped other
 screens. Its timing is descriptive.
 

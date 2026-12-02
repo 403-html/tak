@@ -3,7 +3,38 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 
 const SCALE: u32 = 4096;
-const MAX_BLOCK: usize = 64 << 20;
+const MAX_BLOCK: usize = 128 << 20;
+
+#[derive(Clone, Copy)]
+enum Profile {
+    Base,
+    Front,
+    Large,
+}
+
+impl Profile {
+    fn parse(name: &str) -> Result<Self, &'static str> {
+        match name {
+            "TBR1" => Ok(Self::Base),
+            "TBR3" => Ok(Self::Front),
+            "TBR4" => Ok(Self::Large),
+            _ => Err("unsupported run model profile"),
+        }
+    }
+
+    fn max_block(self) -> usize {
+        if matches!(self, Self::Large) {
+            MAX_BLOCK
+        } else {
+            MAX_BLOCK / 2
+        }
+    }
+}
+
+struct FrontContexts {
+    magnitude: Vec<(u16, u8)>,
+    residual: Vec<(u16, u8)>,
+}
 const HALF: u64 = 1 << 31;
 const QUARTER: u64 = HALF / 2;
 
@@ -162,9 +193,27 @@ impl Bits for Decoder<'_> {
 
 const INITIAL: u16 = (SCALE / 2) as u16;
 
+fn blend_bit(
+    coder: &mut impl Bits,
+    general: &mut u16,
+    specific: &mut (u16, u8),
+    expected: bool,
+) -> bool {
+    let weight = u32::from(specific.1);
+    let mut probability =
+        ((u32::from(*general) * (64 - weight) + u32::from(specific.0) * weight) >> 6) as u16;
+    let bit = coder.bit(&mut probability, expected);
+    adapt(general, bit);
+    adapt(&mut specific.0, bit);
+    specific.1 = (specific.1 + 1).min(32);
+    bit
+}
+
 struct Runs {
     rank_magnitude: Vec<u16>,
     rank_bits: Vec<u16>,
+    front: Option<FrontContexts>,
+    length_cap: usize,
     length_magnitude: Vec<u16>,
     length_bits: Vec<u16>,
     order: [u8; 256],
@@ -173,12 +222,19 @@ struct Runs {
 }
 
 impl Runs {
-    fn new() -> Self {
+    fn new(profile: Profile) -> Self {
+        let length_cap = profile.max_block().ilog2() as usize;
+        let width = length_cap + 1;
         Self {
             rank_magnitude: vec![INITIAL; 9 * 8 * 9],
             rank_bits: vec![INITIAL; 9 * 8 * 512],
-            length_magnitude: vec![INITIAL; 256 * 9 * 4 * 27],
-            length_bits: vec![INITIAL; 256 * 9 * 27 * 27],
+            front: matches!(profile, Profile::Front).then(|| FrontContexts {
+                magnitude: vec![(INITIAL, 0); 256 * 9 * 8 * 9],
+                residual: vec![(INITIAL, 0); 256 * 9 * 8 * 512],
+            }),
+            length_cap,
+            length_magnitude: vec![INITIAL; 256 * 9 * 4 * width],
+            length_bits: vec![INITIAL; 256 * 9 * width * width],
             order: std::array::from_fn(|i| i as u8),
             rank_log: 0,
             length_log: 0,
@@ -188,16 +244,39 @@ impl Runs {
     fn rank(&mut self, coder: &mut impl Bits, value: usize) -> usize {
         let log = value.ilog2() as usize;
         let context = self.rank_log * 8 + self.length_log.min(7);
+        let front = usize::from(self.order[0]) * 9 * 8 + context;
         let mut level = 0;
-        while level < 8 && coder.bit(&mut self.rank_magnitude[context * 9 + level], level < log) {
+        while level < 8 {
+            let general = &mut self.rank_magnitude[context * 9 + level];
+            let bit = if let Some(model) = &mut self.front {
+                blend_bit(
+                    coder,
+                    general,
+                    &mut model.magnitude[front * 9 + level],
+                    level < log,
+                )
+            } else {
+                coder.bit(general, level < log)
+            };
+            if !bit {
+                break;
+            }
             level += 1;
         }
         let mut prefix = 1;
         for shift in (0..level).rev() {
-            let bit = coder.bit(
-                &mut self.rank_bits[context * 512 + prefix],
-                value & (1 << shift) != 0,
-            );
+            let general = &mut self.rank_bits[context * 512 + prefix];
+            let expected = value & (1 << shift) != 0;
+            let bit = if let Some(model) = &mut self.front {
+                blend_bit(
+                    coder,
+                    general,
+                    &mut model.residual[front * 512 + prefix],
+                    expected,
+                )
+            } else {
+                coder.bit(general, expected)
+            };
             prefix = prefix * 2 + usize::from(bit);
         }
         self.rank_log = level;
@@ -214,15 +293,18 @@ impl Runs {
     fn length(&mut self, coder: &mut impl Bits, value: usize, byte: u8) -> usize {
         let log = value.ilog2() as usize;
         let context = usize::from(byte) * 9 + self.rank_log;
-        let mag = (context * 4 + self.length_log.min(3)) * 27;
+        let width = self.length_cap + 1;
+        let mag = (context * 4 + self.length_log.min(3)) * width;
         let mut level = 0;
-        while level < 26 && coder.bit(&mut self.length_magnitude[mag + level], level < log) {
+        while level < self.length_cap
+            && coder.bit(&mut self.length_magnitude[mag + level], level < log)
+        {
             level += 1;
         }
         let mut result = 1;
         for shift in (0..level).rev() {
             let bit = coder.bit(
-                &mut self.length_bits[(context * 27 + level) * 27 + shift],
+                &mut self.length_bits[(context * width + level) * width + shift],
                 value & (1 << shift) != 0,
             );
             result = result * 2 + usize::from(bit);
@@ -232,9 +314,9 @@ impl Runs {
     }
 }
 
-fn encode(input: &[u8]) -> Vec<u8> {
+fn encode(input: &[u8], profile: Profile) -> Vec<u8> {
     let mut coder = Encoder::new();
-    let mut model = Runs::new();
+    let mut model = Runs::new(profile);
     let mut at = 0;
     while let Some(&symbol) = input.get(at) {
         let length = input[at..]
@@ -254,9 +336,9 @@ fn encode(input: &[u8]) -> Vec<u8> {
     coder.finish()
 }
 
-fn decode(input: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
     let mut coder = Decoder::new(input);
-    let mut model = Runs::new();
+    let mut model = Runs::new(profile);
     let mut output = Vec::with_capacity(size);
     while output.len() != size {
         let rank = model.rank(&mut coder, 1) - usize::from(output.is_empty());
@@ -278,27 +360,57 @@ fn decode(input: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if args.len() < 3 || fs::metadata(&args[1])?.len() > 2 * MAX_BLOCK as u64 {
+    if args.len() < 4 || fs::metadata(&args[1])?.len() > 2 * MAX_BLOCK as u64 + 8 {
         return Err("invalid run input extent".into());
     }
     let input = fs::read(&args[1])?;
     let result = match args.as_slice() {
-        [mode, _, _] if mode == "encode" && input.len() <= MAX_BLOCK => encode(&input),
-        [mode, _, _, size] if mode == "decode" => {
+        [mode, _, _, profile] if mode == "encode" => {
+            let profile = Profile::parse(profile)?;
+            if input.len() > profile.max_block() {
+                return Err("invalid run input extent".into());
+            }
+            encode(&input, profile)
+        }
+        [mode, _, _, size, profile] if mode == "decode" => {
+            let profile = Profile::parse(profile)?;
             let size: usize = size.parse()?;
-            if size > MAX_BLOCK {
+            if size > profile.max_block() {
                 return Err("invalid run output extent".into());
             }
-            decode(&input, size)?
+            decode(&input, size, profile)?
         }
-        _ => return Err("expected encode INPUT OUTPUT or decode INPUT OUTPUT SIZE".into()),
+        _ => {
+            return Err(
+                "expected encode INPUT OUTPUT PROFILE or decode INPUT OUTPUT SIZE PROFILE".into(),
+            );
+        }
     };
-    BufWriter::new(
+    let mut output = BufWriter::new(
         File::options()
             .write(true)
             .create_new(true)
             .open(&args[2])?,
-    )
-    .write_all(&result)?;
+    );
+    output.write_all(&result)?;
+    output.flush()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Profile, decode, encode};
+
+    #[test]
+    fn run_profiles_restore_edge_symbols_and_long_runs() {
+        let mut input = vec![255; 37];
+        input.extend(0..=255);
+        input.extend([0; 257]);
+        input.extend([255, 0, 0, 0]);
+        for profile in [Profile::Base, Profile::Front, Profile::Large] {
+            let payload = encode(&input, profile);
+            assert_eq!(decode(&payload, input.len(), profile).unwrap(), input);
+            assert!(decode(&[], input.len(), profile).is_err());
+        }
+    }
 }
