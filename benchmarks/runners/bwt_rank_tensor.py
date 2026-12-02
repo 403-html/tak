@@ -71,11 +71,20 @@ def quantize(values, scale):
     return rounded.astype("<i2")
 
 
-def models(counts):
+def models(counts, residual_only):
     flat = counts.sum(axis=1)
     short = (flat[..., 0] + 0.5) / (flat.sum(axis=-1) + 1)
     dense = (counts[..., 0] + 32 * short[:, None, :]) / (counts.sum(axis=-1) + 32)
     cores = fit_tensor(dense - short[:, None, :])
+    if residual_only:
+        compact = tuple(np.clip(np.rint(core * scale), -127, 127).astype(np.int8)
+                        for core, scale in zip(cores, (127, 127, 16)))
+        first, second, third = (core.astype(np.int64) for core in compact)
+        products = np.einsum("xa,ayb,bs->xys", first, second, third, optimize=True) * 4096
+        correction = np.sign(products) * (np.abs(products) // 516128)
+        short_q = np.clip(np.rint(short * 4096), 1, 4095).astype("<u2")
+        dense_delta = np.trunc((dense - short[:, None, :]) * 2048).astype(np.int64)
+        return (short_q, dense_delta, correction), b"".join(core.tobytes() for core in compact)
     qfirst, qsecond, qthird = (quantize(core, scale)
                               for core, scale in zip(cores, (2048, 2048, 256)))
     residual = np.einsum("xa,ayb,bs->xys", qfirst.astype(np.int64),
@@ -84,20 +93,23 @@ def models(counts):
     short_q = np.clip(np.rint(short * 4096), 1, 4095).astype("<u2")
     dense_q = np.clip(np.rint(dense * 4096), 1, 4095).astype("<u2")
     tensor_q = np.clip(short_q[:, None, :] + correction, 1, 4095)
-    parameter_bytes = short_q.nbytes + sum(core.nbytes for core in (qfirst, qsecond, qthird))
-    return (short_q, dense_q, tensor_q), parameter_bytes
+    parameters = b"".join(table.tobytes() for table in (short_q, qfirst, qsecond, qthird))
+    return (short_q, dense_q, tensor_q), parameters
 
 
-def score(words, tables):
+def score(words, tables, residual_only):
     totals = np.zeros(len(MODELS))
     short, dense, tensor = tables
     for start in range(0, len(words), 1 << 20):
         chunk = words[start:start + (1 << 20)]
         front, older, state, bit = contexts(chunk)
         base = (chunk >> 16) & 4095
-        choices = (base, (base + short[front, state]) // 2,
-                   (base + dense[front, older, state]) // 2,
-                   (base + tensor[front, older, state]) // 2)
+        longer = (dense[front, older, state], tensor[front, older, state])
+        if residual_only:
+            longer = tuple(np.clip(base + delta, 1, 4095) for delta in longer)
+        else:
+            longer = tuple((base + estimate) // 2 for estimate in longer)
+        choices = (base, (base + short[front, state]) // 2, *longer)
         for index, probability in enumerate(choices):
             observed = np.where(bit, 4096 - probability, probability)
             totals[index] += np.sum(12 - np.log2(observed))
@@ -111,28 +123,39 @@ def main():
     parser.add_argument("enwik9", type=Path)
     parser.add_argument("calgary", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--residual-only", type=Path, metavar="SILESIA")
+    parser.add_argument("--parameters", type=Path)
     args = parser.parse_args()
     library = load(args.libsais)
     runner = args.runner.resolve()
     files = sorted(path for path in args.calgary.iterdir() if path.is_file())
     if len(files) != 18:
         raise ValueError("expected 18 Calgary files")
-    cases = [("enwik9", str(offset), args.enwik9, offset, 16 * MIB) for offset in OFFSETS]
+    offsets = OFFSETS if args.residual_only is None else (249954304, 749993984)
+    cases = [("enwik9", str(offset), args.enwik9, offset, 16 * MIB) for offset in offsets]
     cases += [("calgary", path.name, path, 0, path.stat().st_size) for path in files]
+    if args.residual_only is not None:
+        for name in ("reymont", "samba", "xml"):
+            path = args.residual_only / name
+            cases.append(("silesia", name, path, 0, path.stat().st_size))
     with TemporaryDirectory(dir="/dev/shm") as directory, args.output.open("x", newline="") as out:
         scratch = Path(directory)
         writer = csv.writer(out, delimiter="\t", lineterminator="\n")
         writer.writerow(("corpus", "input", "input_bytes", "input_sha256", "events",
                          *[f"{mode}_bits" for mode in MODELS], "tensor_parameter_bytes"))
         source_hash, words = trace(library, runner, args.enwik9, 0, 32 * MIB, scratch)
-        tables, overhead = models(histogram(words))
+        tables, parameters = models(histogram(words), args.residual_only is not None)
+        overhead = len(parameters)
+        if args.parameters is not None:
+            with args.parameters.open("xb") as model:
+                model.write(parameters)
         writer.writerow(("train", "enwik9-0", 32 * MIB, source_hash, len(words),
                          *("",) * len(MODELS), overhead))
         del words
         for corpus, label, input_path, offset, length in cases:
             source_hash, events = trace(library, runner, input_path, offset, length, scratch)
             writer.writerow((corpus, label, length, source_hash, len(events),
-                             *(f"{value:.6f}" for value in score(events, tables)), overhead))
+                             *(f"{value:.6f}" for value in score(events, tables, args.residual_only is not None)), overhead))
             out.flush()
 
 

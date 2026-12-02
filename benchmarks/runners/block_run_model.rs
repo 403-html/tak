@@ -424,6 +424,23 @@ mod tests {
     use super::{Profile, decode, encode};
 
     #[test]
+    fn trace_records_the_older_run_without_changing_the_payload() {
+        let input = b"ABAC";
+        let mut trace = Vec::new();
+        let payload = encode(input, Profile::Large, Some(&mut trace));
+        assert_eq!(payload, encode(input, Profile::Large, None));
+        assert_eq!(trace.len(), 8);
+        let first = u32::from_le_bytes(trace[..4].try_into().unwrap());
+        let second = u32::from_le_bytes(trace[4..].try_into().unwrap());
+        assert_eq!(first & 63, u32::from(b'B' & 63));
+        assert_eq!((first >> 6) & 63, u32::from(b'A' & 63));
+        assert_eq!(first >> 28, 0);
+        assert_eq!(second & 63, u32::from(b'A' & 63));
+        assert_eq!((second >> 6) & 63, u32::from(b'B' & 63));
+        assert_eq!(second >> 28, 1);
+    }
+
+    #[test]
     fn run_profiles_restore_edge_symbols_and_long_runs() {
         let mut input = vec![255; 37];
         input.extend(0..=255);

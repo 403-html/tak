@@ -8,8 +8,8 @@ with the longer context.
 
 | Corpus | Input bytes | TBR4 bits/byte | Short classical | Dense classical | Tensor train | Tensor with parameter charge |
 |---|---:|---:|---:|---:|---:|---:|
-| enwik9 windows | 33,554,432 | 0.285311 | 0.287994 | 0.278213 | 0.283156 | 0.284285 |
-| Calgary, independent files | 3,251,493 | 0.278786 | 0.280077 | 0.272617 | 0.275918 | 0.287571 |
+| enwik9 windows | 33,554,432 | 0.285311 | 0.287994 | 0.278213 | 0.283156 | 0.284286 |
+| Calgary, independent files | 3,251,493 | 0.278786 | 0.280077 | 0.272617 | 0.275918 | 0.287570 |
 
 These figures cover one binary decision per scored run.
 They measure predicted log loss rather than artifact size.
