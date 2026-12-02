@@ -36,7 +36,8 @@ restored every byte exactly.
 | Compressor | Calgary bytes | enwik9 bytes |
 |---|---:|---:|
 | **TAK** | **873,045** | **215,553,087** |
-| xz -9 | 885,716 | 215,674,196 |
+| xz -9 -T1 | 885,716 | 213,370,900 |
+| xz -9e -T1 with 512 MiB dictionary | — | 199,435,536 |
 | Zstandard -19 | 921,073 | 235,328,939 |
 | gzip -9 | 1,059,335 | 322,591,988 |
 
@@ -45,10 +46,11 @@ restored every byte exactly.
   took 163.508 s. Decode ran at 1.097 MB/s with 48,672 KiB peak RSS.
   [Calgary report](research/experiments/2026-11-30-raster-column-scan.md)
 - **enwik9.** TAK uses 19,775,852 fewer bytes than Zstandard -19. It is
-  121,109 bytes below xz -9 and 18,553,087 bytes above M2. Encode ran at
+  2,182,187 bytes above `xz -9 -T1`, 16,117,551 bytes above the tuned xz
+  result, and 18,553,087 bytes above M2. Encode ran at
   0.736 MB/s with 281,872 KiB peak process RSS. Decode with byte comparison
   ran at 3.926 MB/s with 109,728 KiB peak process RSS.
-  [enwik9 report](research/experiments/2026-12-01-twd9-dictionary-capacity.md)
+  [enwik9 report](research/experiments/2026-12-01-twd9-dictionary-capacity.md) · [xz reference runs](research/experiments/2026-12-01-enwik9-xz-references.md)
 
 ## Research and development
 

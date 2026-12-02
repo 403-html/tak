@@ -65,7 +65,8 @@ failure and identify the required streaming change before retrying.
 - CPU: Intel Xeon Platinum 8573C, x86-64, three visible logical CPUs.
 - OS: Linux 6.18.57.
 - Compiler: Rust 1.85.0, release profile.
-- Threads: one for TAK and the selected external commands.
+- Threads: one for TAK. The recorded xz command has no explicit thread flag.
+  See the [explicit single-thread xz measurements](2026-12-01-enwik9-xz-references.md).
 - Date: 2026-11-23 Europe/Warsaw; measurement started 2026-11-22 UTC.
 - Samples: one measured run; no warm-up because of cost.
 
