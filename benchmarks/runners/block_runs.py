@@ -8,7 +8,10 @@ import sys
 from tempfile import TemporaryDirectory
 import zlib
 
-BLOCK_SIZES = {b"TBR1": 64 << 20, b"TBR3": 64 << 20, b"TBR4": 128 << 20}
+BLOCK_SIZES = {
+    b"TBR1": 64 << 20, b"TBR3": 64 << 20, b"TBR4": 128 << 20,
+    b"TBA8": 128 << 20, b"TBT8": 128 << 20, b"TBM9": 128 << 20,
+}
 HEADER = struct.Struct("<4sQ")
 BLOCK = struct.Struct("<IIII")
 MAX_OUTPUT = (1 << 32) - 1
