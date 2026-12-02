@@ -1,0 +1,72 @@
+diff --git a/crates/tak-tensor/src/lib.rs b/crates/tak-tensor/src/lib.rs
+index 47f6e86..bde9435 100644
+--- a/crates/tak-tensor/src/lib.rs
++++ b/crates/tak-tensor/src/lib.rs
+@@ -28,7 +28,7 @@ pub use lz::{
+-    encode_lz_variable_order_literal_run_stream, encode_lz_variable_order_long_prefix_stream,
+-    encode_lz_variable_order_match_chain_stream, encode_lz_variable_order_repriced_stream,
+-    encode_lz_variable_order_shifted_anchor_stream, encode_lz_variable_order_stream,
+-    encode_lz_variable_order_wide_chain_stream, profile_length_conditioned_distance,
+-    profile_literal_only_counts, profile_literal_phase_order2, profile_lz_priced_residual,
+-    profile_match_distance_literal, profile_nibble_mixture, profile_relative_distances,
+-    profile_short_suffix_backoff, profile_variable_order,
++    encode_lz_variable_order_full_chain_stream, encode_lz_variable_order_literal_run_stream,
++    encode_lz_variable_order_long_prefix_stream, encode_lz_variable_order_match_chain_stream,
++    encode_lz_variable_order_repriced_stream, encode_lz_variable_order_shifted_anchor_stream,
++    encode_lz_variable_order_stream, encode_lz_variable_order_wide_chain_stream,
++    profile_length_conditioned_distance, profile_literal_only_counts, profile_literal_phase_order2,
++    profile_lz_priced_residual, profile_match_distance_literal, profile_nibble_mixture,
++    profile_relative_distances, profile_short_suffix_backoff, profile_variable_order,
+diff --git a/crates/tak-tensor/src/lz.rs b/crates/tak-tensor/src/lz.rs
+index 319446e..ab054e1 100644
+--- a/crates/tak-tensor/src/lz.rs
++++ b/crates/tak-tensor/src/lz.rs
+@@ -552,0 +553,12 @@ pub fn encode_lz_variable_order_wide_chain_stream(
++/// Encodes TK32 with a match chain up to the format's 64 MiB limit.
++///
++/// # Errors
++///
++/// Uses the same input and I/O limits as RFC 0032.
++pub fn encode_lz_variable_order_full_chain_stream(
++    input: impl Read + Seek,
++    output: impl Write + Seek,
++) -> Result<LzEncodeStats, LzStreamError> {
++    encode_variable_order_with_prices(input, output, priced::ParseProfile::FullMatchChain)
++}
++
+diff --git a/crates/tak-tensor/src/lz/priced.rs b/crates/tak-tensor/src/lz/priced.rs
+index eae557c..1430392 100644
+--- a/crates/tak-tensor/src/lz/priced.rs
++++ b/crates/tak-tensor/src/lz/priced.rs
+@@ -31,0 +32 @@ pub(super) enum ParseProfile {
++    FullMatchChain,
+@@ -284,0 +286 @@ fn parse_priced_with_table<I: PricedInput>(
++            | ParseProfile::FullMatchChain
+@@ -289,0 +292,3 @@ fn parse_priced_with_table<I: PricedInput>(
++        ParseProfile::FullMatchChain => {
++            MatchChain::new(64, input_len.clamp(1, MAX_DISTANCE).next_power_of_two())
++        }
+diff --git a/crates/tak-tensor/src/lz_stream_main.rs b/crates/tak-tensor/src/lz_stream_main.rs
+index 180076c..0a27ca3 100644
+--- a/crates/tak-tensor/src/lz_stream_main.rs
++++ b/crates/tak-tensor/src/lz_stream_main.rs
+@@ -13,4 +13,5 @@ use tak_tensor::{
+-    encode_lz_variable_order_exact_runs_stream, encode_lz_variable_order_literal_run_stream,
+-    encode_lz_variable_order_long_prefix_stream, encode_lz_variable_order_match_chain_stream,
+-    encode_lz_variable_order_repriced_stream, encode_lz_variable_order_shifted_anchor_stream,
+-    encode_lz_variable_order_stream, encode_lz_variable_order_wide_chain_stream,
++    encode_lz_variable_order_exact_runs_stream, encode_lz_variable_order_full_chain_stream,
++    encode_lz_variable_order_literal_run_stream, encode_lz_variable_order_long_prefix_stream,
++    encode_lz_variable_order_match_chain_stream, encode_lz_variable_order_repriced_stream,
++    encode_lz_variable_order_shifted_anchor_stream, encode_lz_variable_order_stream,
++    encode_lz_variable_order_wide_chain_stream,
+@@ -40 +41 @@ fn run() -> Result<(), String> {
+-            if matches!(command.as_str(), "encode-structural" | "encode-variable-order" | "encode-variable-order-repriced" | "encode-variable-order-bucket-edges" | "encode-variable-order-literal-run" | "encode-variable-order-long-prefix" | "encode-variable-order-shifted-anchor" | "encode-variable-order-combined-search" | "encode-variable-order-match-chain" | "encode-variable-order-chain-shorter" | "encode-variable-order-chain-price" | "encode-variable-order-exact-runs" | "encode-variable-order-deep-chain" | "encode-variable-order-wide-chain") =>
++            if matches!(command.as_str(), "encode-structural" | "encode-variable-order" | "encode-variable-order-repriced" | "encode-variable-order-bucket-edges" | "encode-variable-order-literal-run" | "encode-variable-order-long-prefix" | "encode-variable-order-shifted-anchor" | "encode-variable-order-combined-search" | "encode-variable-order-match-chain" | "encode-variable-order-chain-shorter" | "encode-variable-order-chain-price" | "encode-variable-order-exact-runs" | "encode-variable-order-deep-chain" | "encode-variable-order-wide-chain" | "encode-variable-order-full-chain") =>
+@@ -78 +79 @@ fn run() -> Result<(), String> {
+-                "expected encode INPUT OUTPUT, encode-two INPUT OUTPUT, encode-priced INPUT OUTPUT, encode-priced-bounded INPUT OUTPUT, encode-phase INPUT OUTPUT, encode-structural INPUT OUTPUT, encode-variable-order[-repriced|-bucket-edges|-literal-run|-long-prefix|-shifted-anchor|-combined-search|-match-chain|-chain-shorter|-chain-price|-exact-runs|-deep-chain|-wide-chain] INPUT OUTPUT, decode INPUT OUTPUT --max-output BYTES, decode-phase INPUT OUTPUT --max-output BYTES, decode-structural INPUT OUTPUT --max-output BYTES, or decode-variable-order INPUT OUTPUT --max-output BYTES [--offset BYTES]"
++                "expected encode INPUT OUTPUT, encode-two INPUT OUTPUT, encode-priced INPUT OUTPUT, encode-priced-bounded INPUT OUTPUT, encode-phase INPUT OUTPUT, encode-structural INPUT OUTPUT, encode-variable-order[-repriced|-bucket-edges|-literal-run|-long-prefix|-shifted-anchor|-combined-search|-match-chain|-chain-shorter|-chain-price|-exact-runs|-deep-chain|-wide-chain|-full-chain] INPUT OUTPUT, decode INPUT OUTPUT --max-output BYTES, decode-phase INPUT OUTPUT --max-output BYTES, decode-structural INPUT OUTPUT --max-output BYTES, or decode-variable-order INPUT OUTPUT --max-output BYTES [--offset BYTES]"
+@@ -166,0 +168,3 @@ fn encode_structural(input: &str, output: &str, command: &str) -> Result<(), Str
++        "encode-variable-order-full-chain" => {
++            encode_lz_variable_order_full_chain_stream(input, output)
++        }
