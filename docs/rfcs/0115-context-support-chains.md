@@ -35,3 +35,12 @@ TKH5 artifacts passed byte comparison. Measure TKA5 on full enwik9
 to compare the retained TCX4 candidate against adaptive coefficients.
 
 [Per-input screen measurements](../../benchmarks/reports/raw/2026-12-03-context-order-chains-screen.tsv)
+
+## Matched adaptive control
+
+Measure TCA4 on full enwik9, the five screen groups and the fresh
+Debian sample. TCA4 applies the TKA5 smoothing update to the original
+64 TCX4 lanes. It has the same state size and context partition as
+TCX4. This completes the two-by-two comparison of update rule and
+support partition on the screened inputs. Keep the original acceptance
+decision for TKH5.

@@ -23,6 +23,7 @@ enum Profile {
     CalibrationScalar,
     CalibrationChain,
     ContextIndependent,
+    ContextAdaptive,
     ContextChain,
     SupportAdaptive,
     SupportChain,
@@ -36,6 +37,7 @@ impl Profile {
             "TKA5" => Ok(Self::SupportAdaptive),
             "TKH5" => Ok(Self::SupportChain),
             "TCI4" => Ok(Self::ContextIndependent),
+            "TCA4" => Ok(Self::ContextAdaptive),
             "TCX4" => Ok(Self::ContextChain),
             "TCS3" => Ok(Self::CalibrationScalar),
             "TCH3" => Ok(Self::CalibrationChain),
@@ -71,6 +73,7 @@ impl Profile {
                 | Self::CalibrationScalar
                 | Self::CalibrationChain
                 | Self::ContextIndependent
+                | Self::ContextAdaptive
                 | Self::ContextChain
                 | Self::SupportAdaptive
                 | Self::SupportChain
@@ -163,7 +166,10 @@ impl ContextSwitch {
             let a = w[0] * obs(local);
             let b = w[1] * obs(deep);
             let sum = wb * obs(base) + a + b;
-            if matches!(self.profile, Profile::SupportAdaptive) {
+            if matches!(
+                self.profile,
+                Profile::SupportAdaptive | Profile::ContextAdaptive
+            ) {
                 // Smooth responsibilities for 32 observations and retain a common prior.
                 for (weight, mass) in w.iter_mut().zip([a, b]) {
                     let target = 64 + 65280 * mass / sum;
@@ -214,6 +220,7 @@ impl<B: Bits> Calibrated<B> {
             contexts: matches!(
                 profile,
                 Profile::ContextIndependent
+                    | Profile::ContextAdaptive
                     | Profile::ContextChain
                     | Profile::SupportAdaptive
                     | Profile::SupportChain
@@ -730,6 +737,7 @@ impl Runs {
             Profile::CalibrationScalar
                 | Profile::CalibrationChain
                 | Profile::ContextIndependent
+                | Profile::ContextAdaptive
                 | Profile::ContextChain
                 | Profile::SupportAdaptive
                 | Profile::SupportChain
@@ -1081,6 +1089,7 @@ mod tests {
             (Profile::SymbolClasses, 0x3d6607e7c7574fe9),
             (Profile::LengthTensor, 0x55f75d6b1f9b9874),
             (Profile::ContextIndependent, 0x050612e607ca416a),
+            (Profile::ContextAdaptive, 0xffc585435ba2881a),
             (Profile::ContextChain, 0xb0411a3100e288a5),
             (Profile::SupportAdaptive, 0xb5f2411450093ce2),
             (Profile::SupportChain, 0xc6e0e24b9027261b),
@@ -1146,6 +1155,7 @@ mod tests {
             Profile::CalibrationScalar,
             Profile::CalibrationChain,
             Profile::ContextIndependent,
+            Profile::ContextAdaptive,
             Profile::ContextChain,
             Profile::SupportAdaptive,
             Profile::SupportChain,
