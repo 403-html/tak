@@ -10,6 +10,11 @@ import zlib
 
 BLOCK_SIZES = {
     b"TBR1": 64 << 20, b"TBR3": 64 << 20, b"TBR4": 128 << 20,
+    b"TCS3": 128 << 20, b"TCH3": 128 << 20,
+    b"TLB0": 128 << 20,
+    b"TLA2": 128 << 20, b"TLT2": 128 << 20,
+    b"TCB2": 128 << 20, b"TCF2": 128 << 20,
+    b"TCA1": 128 << 20, b"TCT1": 128 << 20,
     b"TBA8": 128 << 20, b"TBT8": 128 << 20, b"TBM9": 128 << 20,
 }
 HEADER = struct.Struct("<4sQ")
