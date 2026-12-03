@@ -44,3 +44,22 @@ Debian sample. TCA4 applies the TKA5 smoothing update to the original
 TCX4. This completes the two-by-two comparison of update rule and
 support partition on the screened inputs. Keep the original acceptance
 decision for TKH5.
+
+## Cumulative tensor ablation
+
+TKA5 won the first full enwik9 comparison against TCX4. Test whether
+its inherited rank-return, rank-choice and run-length tensor predictors
+still help with these new context tables. TKO5 uses the exact TKA5
+support banks, context emissions and smoothed update with the RFC 0112
+TLB0 all-additive predictors underneath. Compare full artifacts and
+resources on all screen groups, the Debian sample and full enwik9.
+These profiles differ only in the inherited components. Their combined
+difference includes interactions among the components.
+
+## Decision
+
+Close TKH5. On the two enwik9 windows, TKA5 used 2,184 fewer bytes. The all-group requirement failed. Full enwik9 includes TKA5 as an additional classical comparison.
+
+[Measured results and raw records](../../research/experiments/2026-12-03-context-order-chains.md)
+
+TKO5 restored full enwik9 exactly from 188,820,886 bytes. The paired TKA5 artifact saved 13,752 bytes. The report includes all screened groups and three fresh Debian files.

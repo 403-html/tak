@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="100" viewBox="0 0 760 100" role="img" aria-labelledby="title description">
   <title id="title">TAK enwik9 compression milestones</title>
-  <desc id="description">Compressed size decreases from left to right. The current result is 190.63 MB, between M2 and M3. Targets in decimal MB are M1 322, M2 197, M3 130, M4 105 to 110, and M5 89. Short ticks mark the enwik9 side of dual-corpus checkpoints listed in the README.</desc>
+  <desc id="description">Compressed size decreases from left to right. The current result is 188.81 MB, between M2 and M3. Targets in decimal MB are M1 322, M2 197, M3 130, M4 105 to 110, and M5 89. Short ticks mark the enwik9 side of dual-corpus checkpoints listed in the README.</desc>
   <rect x="0.5" y="0.5" width="759" height="99" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
   <path d="M25 37H736m-6-5 6 5-6 5" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
   <g fill="#f6f8fa" stroke="#656d76" stroke-width="2">
@@ -28,8 +28,8 @@
     <path d="M615.822 37v-12"><title>M3a PAQ8PX, 124,696,410 enwik9 bytes (published reference)</title></path>
   </g>
   <!-- Marker position is 40 + (322000000 - artifact bytes) * 680 / 233000000, clamped to 40–720. -->
-  <g transform="translate(423.409 0)" data-artifact-bytes="190626047" fill="#0550ae">
+  <g transform="translate(428.717 0)" data-artifact-bytes="188807134" fill="#0550ae">
     <circle cy="37" r="7" stroke="#f6f8fa" stroke-width="2"/>
-    <text y="19" font-family="system-ui, sans-serif" font-size="15" font-weight="700" text-anchor="middle">TAK 190.63 MB</text>
+    <text y="19" font-family="system-ui, sans-serif" font-size="15" font-weight="700" text-anchor="middle">TAK 188.81 MB</text>
   </g>
 </svg>

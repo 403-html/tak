@@ -49,3 +49,9 @@ mixes in 1/256 of the initial distribution. The context counts determine
 the diagonal entries causally. The tensor-train contraction propagates
 three weights across the resulting sequence. Integer rounding is defined
 above. The memoryless control uses the same counts, priors and emissions.
+
+## Decision
+
+Retain TCX4. All five groups and full enwik9 passed the size, restoration and decoder memory gates.
+
+[Measured results and raw records](../../research/experiments/2026-12-03-context-order-chains.md)

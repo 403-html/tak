@@ -26,6 +26,7 @@ enum Profile {
     ContextAdaptive,
     ContextChain,
     SupportAdaptive,
+    SupportAllAdditive,
     SupportChain,
 }
 
@@ -34,6 +35,7 @@ impl Profile {
         match name {
             "TBR1" => Ok(Self::Base),
             "TBR3" => Ok(Self::Front),
+            "TKO5" => Ok(Self::SupportAllAdditive),
             "TKA5" => Ok(Self::SupportAdaptive),
             "TKH5" => Ok(Self::SupportChain),
             "TCI4" => Ok(Self::ContextIndependent),
@@ -75,6 +77,7 @@ impl Profile {
                 | Self::ContextIndependent
                 | Self::ContextAdaptive
                 | Self::ContextChain
+                | Self::SupportAllAdditive
                 | Self::SupportAdaptive
                 | Self::SupportChain
         ) {
@@ -120,7 +123,10 @@ impl ContextSwitch {
             pair: vec![[0; 2]; 1 << 20],
             weights: vec![
                 [16384; 2];
-                if matches!(profile, Profile::SupportAdaptive | Profile::SupportChain) {
+                if matches!(
+                    profile,
+                    Profile::SupportAllAdditive | Profile::SupportAdaptive | Profile::SupportChain
+                ) {
                     256
                 } else {
                     64
@@ -146,7 +152,7 @@ impl ContextSwitch {
         let deep = Self::emission(*pair, local);
         let support = if matches!(
             self.profile,
-            Profile::SupportAdaptive | Profile::SupportChain
+            Profile::SupportAllAdditive | Profile::SupportAdaptive | Profile::SupportChain
         ) {
             match u16::from(pair[0]) + u16::from(pair[1]) {
                 0..=3 => 0,
@@ -168,7 +174,7 @@ impl ContextSwitch {
             let sum = wb * obs(base) + a + b;
             if matches!(
                 self.profile,
-                Profile::SupportAdaptive | Profile::ContextAdaptive
+                Profile::SupportAllAdditive | Profile::SupportAdaptive | Profile::ContextAdaptive
             ) {
                 // Smooth responsibilities for 32 observations and retain a common prior.
                 for (weight, mass) in w.iter_mut().zip([a, b]) {
@@ -222,6 +228,7 @@ impl<B: Bits> Calibrated<B> {
                 Profile::ContextIndependent
                     | Profile::ContextAdaptive
                     | Profile::ContextChain
+                    | Profile::SupportAllAdditive
                     | Profile::SupportAdaptive
                     | Profile::SupportChain
             )
@@ -732,7 +739,9 @@ struct Runs {
 
 impl Runs {
     fn new(profile: Profile) -> Self {
-        let profile = if matches!(
+        let profile = if matches!(profile, Profile::SupportAllAdditive) {
+            Profile::AllAdditive
+        } else if matches!(
             profile,
             Profile::CalibrationScalar
                 | Profile::CalibrationChain
@@ -1091,6 +1100,7 @@ mod tests {
             (Profile::ContextIndependent, 0x050612e607ca416a),
             (Profile::ContextAdaptive, 0xffc585435ba2881a),
             (Profile::ContextChain, 0xb0411a3100e288a5),
+            (Profile::SupportAllAdditive, 0x5b7d87ac6c0d559e),
             (Profile::SupportAdaptive, 0xb5f2411450093ce2),
             (Profile::SupportChain, 0xc6e0e24b9027261b),
         ] {
@@ -1157,6 +1167,7 @@ mod tests {
             Profile::ContextIndependent,
             Profile::ContextAdaptive,
             Profile::ContextChain,
+            Profile::SupportAllAdditive,
             Profile::SupportAdaptive,
             Profile::SupportChain,
         ] {
