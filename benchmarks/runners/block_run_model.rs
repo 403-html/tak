@@ -1349,6 +1349,36 @@ mod tests {
     use super::{Profile, decode, encode};
 
     #[test]
+    fn calibration_predictions_match_the_rfc_0119_trace() {
+        use super::{Bits, Calibrated};
+
+        struct Trace(u64);
+        impl Bits for Trace {
+            fn bit(&mut self, p: &mut u16, expected: bool) -> bool {
+                self.0 = (self.0 ^ u64::from(*p)).wrapping_mul(0x100000001b3);
+                expected
+            }
+        }
+
+        for (profile, digest) in [
+            (Profile::OddsFixed, 0x70334d2e3af27c2a),
+            (Profile::OddsDirect, 0xd99fa5957172c647),
+            (Profile::OddsSmooth, 0x6bc59afa7d36f95d),
+            (Profile::OddsChain, 0x0204de7d5f9499c1),
+        ] {
+            let layer = Calibrated::new(Trace(0), profile);
+            let mut model = layer.contexts.unwrap().calibration.unwrap();
+            let mut trace = Trace(0xcbf29ce484222325);
+            for i in 0..4096 {
+                let p = [512, 3584, 768, 3328, 2048, 1, 4095, 600][i % 8];
+                let bit = (17 * i + i / 23) % 11 < 4;
+                assert_eq!(model.bit(&mut trace, 1, 65 + i / 13 % 2, p, bit), bit);
+            }
+            assert_eq!(trace.0, digest);
+        }
+    }
+
+    #[test]
     fn frequency_calibration_starts_neutral_and_halves_both_masses() {
         let mut row = super::FrequencyRow::default();
         for p in [1, 2, 1024, 2048, 4095] {

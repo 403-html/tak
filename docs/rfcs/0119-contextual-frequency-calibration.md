@@ -13,3 +13,14 @@ Measure Calgary, the frozen enwik9 windows, both Silesia groups, Canterbury and 
 ## Direct calibrated control
 
 TCD9 codes at the calibrated frequency alone. Its calibration rows and history match the other three profiles. Measure this control on all screens and full enwik9 to distinguish the value of calibration from the value of switching.
+
+## Conformance trace
+
+Initialize empty state. For i from 0 through 4095, use family 1, front byte 65+floor(i/13) mod 2, and p from the repeating sequence [512,3584,768,3328,2048,1,4095,600]. Use bit one when (17i+floor(i/23)) mod 11 is below 4. Start digest D at hexadecimal cbf29ce484222325. For each predicted zero frequency M, replace D with (D XOR M) times hexadecimal 100000001b3 modulo 2^64. Hash the numerical frequency once per prediction. An independent integer evaluation gives the following final values.
+
+| Mode | Digest (hex) |
+|---|---|
+| fixed | 70334d2e3af27c2a |
+| direct | d99fa5957172c647 |
+| smooth | 6bc59afa7d36f95d |
+| chain | 0204de7d5f9499c1 |
