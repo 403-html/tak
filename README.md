@@ -40,6 +40,16 @@ restored every byte exactly.
 | xz -9 -T1 | 885,716 | 213,370,900 |
 | Zstandard -19 | 921,073 | 235,328,939 |
 | gzip -9 | 1,059,335 | 322,591,988 |
+| M2a · 7-Zip PPMd | 782,131 | 178,828,757 |
+| M2b · bzip3 | 802,791 | 169,990,721 |
+| M2c · lrzip + ZPAQ | 730,326 | 169,690,184 |
+| M2d · ZPAQ method 5 | 718,255 | 168,590,741 |
+| M2e · libbsc / bsc | 805,814 | 164,205,798 |
+| M2f · Kanzi TPAQX | 731,722 | 161,713,452 |
+| M2g · ZPAQ custom max6 | Unmeasured | Unmeasured |
+| M3a · PAQ8PX | Unmeasured | Unmeasured |
+
+M2a–M2g and M3a require smaller verified artifacts on **both** Calgary and enwik9. Unmeasured cells await a higher-memory run. [Checkpoint profiles, availability, RAM and timings](benchmarks/reports/2026-12-03-general-purpose-checkpoints.md)
 
 - **Calgary.** TAK uses 57,824 fewer bytes than single-threaded xz -9.
   The selection uses the smallest complete verified artifact per file.

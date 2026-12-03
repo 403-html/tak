@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="100" viewBox="0 0 760 100" role="img" aria-labelledby="title description">
   <title id="title">TAK enwik9 compression milestones</title>
-  <desc id="description">Compressed size decreases from left to right. The current result is 190.63 MB, between M2 and M3. Targets in decimal MB are M1 322, M2 197, M3 130, M4 105 to 110, and M5 89.</desc>
+  <desc id="description">Compressed size decreases from left to right. The current result is 190.63 MB, between M2 and M3. Targets in decimal MB are M1 322, M2 197, M3 130, M4 105 to 110, and M5 89. Short ticks mark the enwik9 side of dual-corpus checkpoints listed in the README.</desc>
   <rect x="0.5" y="0.5" width="759" height="99" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
   <path d="M25 37H736m-6-5 6 5-6 5" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
   <g fill="#f6f8fa" stroke="#656d76" stroke-width="2">
@@ -16,6 +16,16 @@
     <text x="600.343" y="64">M3<tspan x="600.343" dy="20" font-size="14">130 MB</tspan></text>
     <text x="666.009" y="64">M4<tspan x="666.009" dy="20" font-size="14">105–110</tspan></text>
     <text x="720" y="64">M5<tspan x="720" dy="20" font-size="14">89 MB</tspan></text>
+  </g>
+  <g stroke="#656d76" stroke-width="1">
+    <path d="M457.839 37v-8"><title>M2a 7-Zip PPMd, 178,828,757 enwik9 bytes (local)</title></path>
+    <path d="M483.632 37v-12"><title>M2b bzip3, 169,990,721 enwik9 bytes (local)</title></path>
+    <path d="M484.509 37v-16"><title>M2c lrzip + ZPAQ, 169,690,184 enwik9 bytes (local)</title></path>
+    <path d="M487.718 37v-8"><title>M2d ZPAQ method 5, 168,590,741 enwik9 bytes (local)</title></path>
+    <path d="M500.515 37v-12"><title>M2e libbsc / bsc, 164,205,798 enwik9 bytes (local)</title></path>
+    <path d="M507.789 37v-16"><title>M2f Kanzi TPAQX, 161,713,452 enwik9 bytes (local)</title></path>
+    <path d="M564.585 37v-8"><title>M2g ZPAQ custom max6, 142,252,605 enwik9 bytes (published reference)</title></path>
+    <path d="M615.822 37v-12"><title>M3a PAQ8PX, 124,696,410 enwik9 bytes (published reference)</title></path>
   </g>
   <!-- Marker position is 40 + (322000000 - artifact bytes) * 680 / 233000000, clamped to 40–720. -->
   <g transform="translate(423.409 0)" data-artifact-bytes="190626047" fill="#0550ae">
