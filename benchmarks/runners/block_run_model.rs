@@ -13,6 +13,13 @@ enum Profile {
     Additive,
     Interaction,
     Mixture,
+    ChoiceBase,
+    ChoiceTensor,
+    SymbolCounts,
+    SymbolClasses,
+    LengthBase,
+    LengthTensor,
+    AllAdditive,
 }
 
 impl Profile {
@@ -20,6 +27,13 @@ impl Profile {
         match name {
             "TBR1" => Ok(Self::Base),
             "TBR3" => Ok(Self::Front),
+            "TLB0" => Ok(Self::AllAdditive),
+            "TLA2" => Ok(Self::LengthBase),
+            "TLT2" => Ok(Self::LengthTensor),
+            "TCB2" => Ok(Self::SymbolCounts),
+            "TCF2" => Ok(Self::SymbolClasses),
+            "TCA1" => Ok(Self::ChoiceBase),
+            "TCT1" => Ok(Self::ChoiceTensor),
             "TBM9" => Ok(Self::Mixture),
             "TBA8" => Ok(Self::Additive),
             "TBT8" => Ok(Self::Interaction),
@@ -31,7 +45,17 @@ impl Profile {
     fn max_block(self) -> usize {
         if matches!(
             self,
-            Self::Large | Self::Additive | Self::Interaction | Self::Mixture
+            Self::Large
+                | Self::Additive
+                | Self::Interaction
+                | Self::Mixture
+                | Self::ChoiceBase
+                | Self::ChoiceTensor
+                | Self::SymbolCounts
+                | Self::SymbolClasses
+                | Self::LengthBase
+                | Self::LengthTensor
+                | Self::AllAdditive
         ) {
             MAX_BLOCK
         } else {
@@ -284,10 +308,215 @@ impl ReturnModel {
     }
 }
 
-struct Runs {
-    returns: Option<ReturnModel>,
+#[derive(Clone, Copy, Default)]
+struct ClassRow {
+    counts: [[u16; 16]; 2],
+    total: u16,
+}
+
+struct SymbolCounts {
+    symbols: Vec<[u16; 256]>,
+    marginals: Vec<ClassRow>,
+    pairs: Option<Vec<ClassRow>>,
+}
+
+impl ClassRow {
+    fn record(&mut self, byte: usize) {
+        self.total += 1;
+        self.counts[0][byte >> 4] += 1;
+        self.counts[1][byte & 15] += 1;
+    }
+}
+
+impl SymbolCounts {
+    fn new(classes: bool) -> Self {
+        Self {
+            symbols: vec![[0; 256]; 256],
+            marginals: vec![ClassRow::default(); 256],
+            pairs: classes.then(|| vec![ClassRow::default(); 65536]),
+        }
+    }
+
+    fn observe(&mut self, f: usize, o: usize, c: usize) {
+        let row = &mut self.symbols[f];
+        if self.marginals[f].total == 8192 {
+            let m = &mut self.marginals[f];
+            *m = ClassRow::default();
+            for (byte, x) in row.iter_mut().enumerate() {
+                *x /= 2;
+                m.total += *x;
+                m.counts[0][byte >> 4] += *x;
+                m.counts[1][byte & 15] += *x;
+            }
+        }
+        row[c] += 1;
+        self.marginals[f].record(c);
+        if let Some(pairs) = &mut self.pairs {
+            let row = &mut pairs[f * 256 + o];
+            if row.total == 2048 {
+                row.total /= 2;
+                for x in row.counts.iter_mut().flatten() {
+                    *x /= 2;
+                }
+            }
+            row.record(c);
+        }
+    }
+
+    fn score(&self, f: usize, o: usize, c: usize) -> u64 {
+        let base = u64::from(self.symbols[f][c]) + 1;
+        let Some(pairs) = &self.pairs else {
+            return base * 65536;
+        };
+        let m = &self.marginals[f];
+        let row = &pairs[f * 256 + o];
+        let ratio = |axis: usize, group: usize| {
+            let marginal = u64::from(m.counts[axis][group]) + 16;
+            let evidence = u64::from(row.counts[axis][group]) * (u64::from(m.total) + 256);
+            (evidence + 32 * marginal) * 32768 / ((u64::from(row.total) + 32) * marginal)
+        };
+        base * (ratio(0, c >> 4) + ratio(1, c & 15))
+    }
+}
+
+struct RankChoice {
+    front_bias: Vec<i32>,
+    older_bias: Vec<i32>,
+    history: Vec<[i32; 4]>,
+    symbol: Vec<[i32; 4]>,
+    tensor: bool,
+    symbols: Option<SymbolCounts>,
+}
+
+impl RankChoice {
+    fn new(profile: Profile) -> Self {
+        let tensor = matches!(profile, Profile::ChoiceTensor);
+        Self {
+            front_bias: vec![0; 65536],
+            older_bias: vec![0; 65536],
+            history: vec![[0; 4]; 65536],
+            symbol: (0..256u32)
+                .map(|i| {
+                    std::array::from_fn(|k| {
+                        let h = (i + 1).wrapping_mul(2654435761).rotate_left(7 * k as u32);
+                        if h >> 31 == 0 { -64 } else { 64 }
+                    })
+                })
+                .collect(),
+            symbols: matches!(profile, Profile::SymbolCounts | Profile::SymbolClasses)
+                .then(|| SymbolCounts::new(matches!(profile, Profile::SymbolClasses))),
+            tensor,
+        }
+    }
+
+    fn bit(
+        &mut self,
+        coder: &mut impl Bits,
+        general: &mut u16,
+        history: [u8; 2],
+        candidates: [u8; 2],
+        expected: bool,
+    ) -> bool {
+        let [f, o] = history.map(usize::from);
+        let [a, b] = candidates.map(usize::from);
+        let row = &mut self.history[f * 256 + o];
+        let mut correction = self.front_bias[f * 256 + a] - self.front_bias[f * 256 + b]
+            + self.older_bias[o * 256 + a]
+            - self.older_bias[o * 256 + b];
+        if self.tensor {
+            correction += (0..4)
+                .map(|k| row[k] * (self.symbol[a][k] - self.symbol[b][k]))
+                .sum::<i32>()
+                / 64;
+        }
+        let prior = (i32::from(*general) + correction).clamp(1, 4095);
+        let mut p = if let Some(symbols) = &self.symbols {
+            let left = symbols.score(f, o, a);
+            let right = symbols.score(f, o, b);
+            ((prior as u64 + 4096 * left / (left + right)) / 2).clamp(1, 4095) as u16
+        } else {
+            prior as u16
+        };
+        let bit = coder.bit(&mut p, expected);
+        let error = if bit { -prior } else { 4096 - prior };
+        if a != b {
+            for (table, offset, rate) in [
+                (&mut self.front_bias, f * 256, 64),
+                (&mut self.older_bias, o * 256, 128),
+            ] {
+                table[offset + a] = (table[offset + a] + error / rate).clamp(-2048, 2048);
+                table[offset + b] = (table[offset + b] - error / rate).clamp(-2048, 2048);
+            }
+            if self.tensor {
+                for (k, h) in row.iter_mut().enumerate() {
+                    let step = error * *h / 32768;
+                    *h = (*h + error * (self.symbol[a][k] - self.symbol[b][k]) / 32768)
+                        .clamp(-256, 256);
+                    self.symbol[a][k] = (self.symbol[a][k] + step).clamp(-256, 256);
+                    self.symbol[b][k] = (self.symbol[b][k] - step).clamp(-256, 256);
+                }
+            }
+        }
+        adapt(general, bit);
+        bit
+    }
+}
+
+struct ExpertPair {
+    model: ReturnModel,
     additive: Option<ReturnModel>,
     weight: u64,
+}
+
+impl ExpertPair {
+    fn new(interaction: bool, mixture: bool) -> Self {
+        Self {
+            model: ReturnModel::new(interaction),
+            additive: mixture.then(|| ReturnModel::new(false)),
+            weight: 32768,
+        }
+    }
+
+    fn bit(
+        &mut self,
+        coder: &mut impl Bits,
+        general: &mut u16,
+        [i, o]: [usize; 2],
+        expected: bool,
+        temper: bool,
+    ) -> bool {
+        let temper = |p: u16| if temper { (p + *general) / 2 } else { p };
+        let (prior, raw) = self.model.predict(*general, i, o);
+        let tensor = temper(raw);
+        let bit = if let Some(additive) = &mut self.additive {
+            let (base_prior, raw_base) = additive.predict(*general, i, o);
+            let base = temper(raw_base);
+            let tw = self.weight;
+            let aw = 65536 - tw;
+            let mut p = ((tw * u64::from(tensor) + aw * u64::from(base) + 32768) / 65536) as u16;
+            let bit = coder.bit(&mut p, expected);
+            let likelihood = |p: u16| u64::from(if bit { 4096 - p } else { p });
+            let evidence = tw * likelihood(tensor);
+            let total = evidence + aw * likelihood(base);
+            self.weight = ((65536 * evidence + total / 2) / total).clamp(1, 65535);
+            additive.observe(i, o, base_prior, bit);
+            bit
+        } else {
+            let mut p = tensor;
+            coder.bit(&mut p, expected)
+        };
+        self.model.observe(i, o, prior, bit);
+        adapt(general, bit);
+        bit
+    }
+}
+
+struct Runs {
+    choice: Option<RankChoice>,
+    first: bool,
+    returns: Option<ExpertPair>,
+    lengths: Vec<ExpertPair>,
+    previous_length: [u8; 256],
     rank_magnitude: Vec<u16>,
     rank_bits: Vec<u16>,
     front: Option<FrontContexts>,
@@ -301,16 +530,44 @@ struct Runs {
 
 impl Runs {
     fn new(profile: Profile) -> Self {
+        let all_additive = matches!(profile, Profile::AllAdditive);
+        let lengths = match profile {
+            Profile::LengthBase | Profile::LengthTensor | Profile::AllAdditive => (0..3)
+                .map(|_| {
+                    let tensor = matches!(profile, Profile::LengthTensor);
+                    ExpertPair::new(tensor, tensor)
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let profile = if all_additive {
+            Profile::SymbolCounts
+        } else if lengths.is_empty() {
+            profile
+        } else {
+            Profile::SymbolClasses
+        };
         let length_cap = profile.max_block().ilog2() as usize;
         let width = length_cap + 1;
         Self {
-            additive: matches!(profile, Profile::Mixture).then(|| ReturnModel::new(false)),
-            weight: 32768,
-            returns: matches!(
+            first: true,
+            choice: matches!(
                 profile,
-                Profile::Additive | Profile::Interaction | Profile::Mixture
+                Profile::ChoiceBase
+                    | Profile::ChoiceTensor
+                    | Profile::SymbolCounts
+                    | Profile::SymbolClasses
             )
-            .then(|| ReturnModel::new(matches!(profile, Profile::Interaction | Profile::Mixture))),
+            .then(|| RankChoice::new(profile)),
+            lengths,
+            previous_length: [0; 256],
+            returns: match profile {
+                Profile::Base | Profile::Front | Profile::Large => None,
+                Profile::Additive => Some(ExpertPair::new(false, false)),
+                _ if all_additive => Some(ExpertPair::new(false, false)),
+                Profile::Interaction => Some(ExpertPair::new(true, false)),
+                _ => Some(ExpertPair::new(true, true)),
+            },
             rank_magnitude: vec![INITIAL; 9 * 8 * 9],
             rank_bits: vec![INITIAL; 9 * 8 * 512],
             front: matches!(profile, Profile::Front).then(|| FrontContexts {
@@ -337,27 +594,7 @@ impl Runs {
                 let state = self.rank_log.min(3) * 4 + self.length_log.min(3);
                 let i = usize::from(self.order[0] & 63) * 16 + state;
                 let o = usize::from(self.order[1] & 63);
-                let (prior, tensor) = model.predict(*general, i, o);
-                let bit = if let Some(additive) = &mut self.additive {
-                    let (base_prior, base) = additive.predict(*general, i, o);
-                    let tw = self.weight;
-                    let aw = 65536 - tw;
-                    let mut p =
-                        ((tw * u64::from(tensor) + aw * u64::from(base) + 32768) / 65536) as u16;
-                    let bit = coder.bit(&mut p, level < log);
-                    let likelihood = |p: u16| u64::from(if bit { 4096 - p } else { p });
-                    let evidence = tw * likelihood(tensor);
-                    let total = evidence + aw * likelihood(base);
-                    self.weight = ((65536 * evidence + total / 2) / total).clamp(1, 65535);
-                    additive.observe(i, o, base_prior, bit);
-                    bit
-                } else {
-                    let mut p = tensor;
-                    coder.bit(&mut p, level < log)
-                };
-                model.observe(i, o, prior, bit);
-                adapt(general, bit);
-                bit
+                model.bit(coder, general, [i, o], level < log, false)
             } else if let Some(model) = &mut self.front {
                 blend_bit(
                     coder,
@@ -377,7 +614,17 @@ impl Runs {
         for shift in (0..level).rev() {
             let general = &mut self.rank_bits[context * 512 + prefix];
             let expected = value & (1 << shift) != 0;
-            let bit = if let Some(model) = &mut self.front {
+            let bit = if let Some(model) = self.choice.as_mut().filter(|_| shift == 0) {
+                let rank = 2 * prefix - usize::from(self.first);
+                let choices = [self.order[rank.min(255)], self.order[(rank + 1).min(255)]];
+                model.bit(
+                    coder,
+                    general,
+                    [self.order[0], self.order[1]],
+                    choices,
+                    expected,
+                )
+            } else if let Some(model) = &mut self.front {
                 blend_bit(
                     coder,
                     general,
@@ -389,12 +636,24 @@ impl Runs {
             };
             prefix = prefix * 2 + usize::from(bit);
         }
+        self.first = false;
         self.rank_log = level;
         prefix
     }
 
     fn symbol(&mut self, rank: usize) -> u8 {
         let byte = self.order[rank];
+        if let Some(symbols) = self
+            .choice
+            .as_mut()
+            .and_then(|choice| choice.symbols.as_mut())
+        {
+            symbols.observe(
+                self.order[0] as usize,
+                self.order[1] as usize,
+                byte as usize,
+            );
+        }
         self.order.copy_within(..rank, 1);
         self.order[0] = byte;
         byte
@@ -406,9 +665,27 @@ impl Runs {
         let width = self.length_cap + 1;
         let mag = (context * 4 + self.length_log.min(3)) * width;
         let mut level = 0;
-        while level < self.length_cap
-            && coder.bit(&mut self.length_magnitude[mag + level], level < log)
-        {
+        while level < self.length_cap {
+            let general = &mut self.length_magnitude[mag + level];
+            let bit = if let Some(model) = self.lengths.get_mut(level) {
+                let state = usize::from(self.previous_length[usize::from(byte)].min(3)) * 4
+                    + self.length_log.min(3);
+                model.bit(
+                    coder,
+                    general,
+                    [
+                        usize::from(byte & 63) * 16 + state,
+                        usize::from(self.order[1] & 63),
+                    ],
+                    level < log,
+                    true,
+                )
+            } else {
+                coder.bit(general, level < log)
+            };
+            if !bit {
+                break;
+            }
             level += 1;
         }
         let mut result = 1;
@@ -419,6 +696,7 @@ impl Runs {
             );
             result = result * 2 + usize::from(bit);
         }
+        self.previous_length[usize::from(byte)] = level as u8;
         self.length_log = level;
         result
     }
@@ -534,6 +812,28 @@ mod tests {
     use super::{Profile, decode, encode};
 
     #[test]
+    fn recurrent_profiles_agree_across_count_rescaling() {
+        let mut runs = Vec::new();
+        for i in 0..12000 {
+            runs.extend(std::iter::repeat_n(65, 1 + i % 7));
+            let symbol = 66 + if i % 7 == 0 { 0 } else { (i % 13) as u8 };
+            runs.extend(std::iter::repeat_n(symbol, 1 + i % 3));
+        }
+        for (profile, expected) in [
+            (Profile::AllAdditive, 0x122b5f9cb47d67a1),
+            (Profile::SymbolClasses, 0x3d6607e7c7574fe9),
+            (Profile::LengthTensor, 0x55f75d6b1f9b9874),
+        ] {
+            let payload = encode(&runs, profile, None);
+            let digest = payload.iter().fold(0xcbf29ce484222325u64, |h, &b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+            });
+            assert_eq!(digest, expected);
+            assert_eq!(decode(&payload, runs.len(), profile).unwrap(), runs);
+        }
+    }
+
+    #[test]
     fn mixture_decodes_rfc_0109_vector() {
         let sorted = b"FEDDCCCCBBBBBBBBAAAAAAAAAAAAAAAA";
         let payload = [
@@ -575,6 +875,13 @@ mod tests {
             Profile::Additive,
             Profile::Interaction,
             Profile::Mixture,
+            Profile::ChoiceBase,
+            Profile::ChoiceTensor,
+            Profile::SymbolCounts,
+            Profile::SymbolClasses,
+            Profile::LengthBase,
+            Profile::LengthTensor,
+            Profile::AllAdditive,
         ] {
             let payload = encode(&input, profile, None);
             assert_eq!(decode(&payload, input.len(), profile).unwrap(), input);
