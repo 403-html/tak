@@ -20,6 +20,8 @@ enum Profile {
     LengthBase,
     LengthTensor,
     AllAdditive,
+    CalibrationScalar,
+    CalibrationChain,
 }
 
 impl Profile {
@@ -27,6 +29,8 @@ impl Profile {
         match name {
             "TBR1" => Ok(Self::Base),
             "TBR3" => Ok(Self::Front),
+            "TCS3" => Ok(Self::CalibrationScalar),
+            "TCH3" => Ok(Self::CalibrationChain),
             "TLB0" => Ok(Self::AllAdditive),
             "TLA2" => Ok(Self::LengthBase),
             "TLT2" => Ok(Self::LengthTensor),
@@ -56,6 +60,8 @@ impl Profile {
                 | Self::LengthBase
                 | Self::LengthTensor
                 | Self::AllAdditive
+                | Self::CalibrationScalar
+                | Self::CalibrationChain
         ) {
             MAX_BLOCK
         } else {
@@ -73,6 +79,81 @@ const QUARTER: u64 = HALF / 2;
 
 trait Bits {
     fn bit(&mut self, probability: &mut u16, expected: bool) -> bool;
+}
+
+#[derive(Clone, Copy)]
+struct Lane {
+    low: u64,
+    high: u64,
+    weight: u64,
+    bias: i32,
+}
+
+struct Calibrated<B> {
+    raw: B,
+    lanes: Option<Box<[Lane; 64]>>,
+    chain: bool,
+    length: bool,
+}
+
+impl<B: Bits> Calibrated<B> {
+    fn new(raw: B, profile: Profile) -> Self {
+        let lanes = matches!(
+            profile,
+            Profile::CalibrationScalar | Profile::CalibrationChain
+        )
+        .then(|| {
+            Box::new(
+                [Lane {
+                    low: 16384,
+                    high: 16384,
+                    weight: 32768,
+                    bias: 0,
+                }; 64],
+            )
+        });
+        Self {
+            raw,
+            lanes,
+            chain: matches!(profile, Profile::CalibrationChain),
+            length: false,
+        }
+    }
+}
+
+impl<B: Bits> Bits for Calibrated<B> {
+    fn bit(&mut self, general: &mut u16, expected: bool) -> bool {
+        let Some(lanes) = &mut self.lanes else {
+            return self.raw.bit(general, expected);
+        };
+        let p = u64::from(*general);
+        let lane = &mut lanes[usize::from(self.length) * 32 + usize::from(*general) / 128];
+        let d = p.min(4096 - p) / 4;
+        let mid = 65536 - lane.low - lane.high;
+        let q = if self.chain {
+            (lane.low * (p - d) + mid * p + lane.high * (p + d) + 32768) / 65536
+        } else {
+            (p as i32 + lane.bias.clamp(-(d as i32), d as i32)) as u64
+        };
+        let mut mixed = ((lane.weight * q + (65536 - lane.weight) * p + 32768) / 65536) as u16;
+        let bit = self.raw.bit(&mut mixed, expected);
+        let observed = |v: u64| if bit { 4096 - v } else { v };
+        let mass = lane.weight * observed(q);
+        let total = mass + (65536 - lane.weight) * observed(p);
+        lane.weight = ((65536 * mass + total / 2) / total).clamp(1, 65535);
+        if self.chain {
+            let low = lane.low * observed(p - d);
+            let high = lane.high * observed(p + d);
+            let norm = low + mid * observed(p) + high;
+            lane.low = 128 + 65024 * low / norm;
+            lane.high = 128 + 65024 * high / norm;
+        } else {
+            let residual = if bit { 0 } else { 4096 } - p as i32;
+            lane.bias += (residual - lane.bias) / 32;
+        }
+        adapt(general, bit);
+        bit
+    }
 }
 
 fn adapt(probability: &mut u16, bit: bool) {
@@ -530,6 +611,14 @@ struct Runs {
 
 impl Runs {
     fn new(profile: Profile) -> Self {
+        let profile = if matches!(
+            profile,
+            Profile::CalibrationScalar | Profile::CalibrationChain
+        ) {
+            Profile::LengthTensor
+        } else {
+            profile
+        };
         let all_additive = matches!(profile, Profile::AllAdditive);
         let lengths = match profile {
             Profile::LengthBase | Profile::LengthTensor | Profile::AllAdditive => (0..3)
@@ -703,7 +792,7 @@ impl Runs {
 }
 
 fn encode(input: &[u8], profile: Profile, mut trace: Option<&mut Vec<u8>>) -> Vec<u8> {
-    let mut coder = Encoder::new();
+    let mut coder = Calibrated::new(Encoder::new(), profile);
     let mut model = Runs::new(profile);
     let mut at = 0;
     let mut previous_runs = 0;
@@ -733,31 +822,35 @@ fn encode(input: &[u8], profile: Profile, mut trace: Option<&mut Vec<u8>>) -> Ve
             }
             previous_runs += 1;
         }
+        coder.length = false;
         model.rank(&mut coder, rank + usize::from(at == 0));
         model.symbol(rank);
+        coder.length = true;
         model.length(&mut coder, length, symbol);
         at += length;
     }
-    coder.finish()
+    coder.raw.finish()
 }
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
-    let mut coder = Decoder::new(input);
+    let mut coder = Calibrated::new(Decoder::new(input), profile);
     let mut model = Runs::new(profile);
     let mut output = Vec::with_capacity(size);
     while output.len() != size {
+        coder.length = false;
         let rank = model.rank(&mut coder, 1) - usize::from(output.is_empty());
         if rank >= 256 {
             return Err("invalid run rank");
         }
         let symbol = model.symbol(rank);
+        coder.length = true;
         let length = model.length(&mut coder, 1, symbol);
         if length > size - output.len() {
             return Err("invalid run length");
         }
         output.resize(output.len() + length, symbol);
     }
-    if coder.at > input.len() * 8 + 30 {
+    if coder.raw.at > input.len() * 8 + 30 {
         return Err("truncated range stream");
     }
     Ok(output)
@@ -810,6 +903,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::{Profile, decode, encode};
+
+    #[test]
+    fn calibration_chain_decodes_rfc_0113_vector() {
+        let sorted = b"FEDDCCCCBBBBBBBBAAAAAAAAAAAAAAAA";
+        let payload = [
+            0xfb, 0x3f, 0x95, 0xd9, 0x82, 0x4d, 0xee, 0x79, 0x03, 0xf8, 0x80, 0x08, 0x52,
+        ];
+        assert_eq!(
+            decode(&payload, sorted.len(), Profile::CalibrationChain).unwrap(),
+            sorted
+        );
+    }
+
+    #[test]
+    fn chain_remembers_observations_in_their_own_bin_and_family() {
+        #[derive(Default)]
+        struct Probe(u16);
+        impl super::Bits for Probe {
+            fn bit(&mut self, probability: &mut u16, expected: bool) -> bool {
+                self.0 = *probability;
+                expected
+            }
+        }
+        use super::{Bits, Calibrated};
+        let mut coder = Calibrated::new(Probe::default(), Profile::CalibrationChain);
+        for i in 0..32 {
+            let mut p = 2048;
+            coder.bit(&mut p, false);
+            if i == 0 {
+                assert_eq!(coder.raw.0, 2048);
+            }
+        }
+        assert!(coder.raw.0 > 2048);
+        let mut p = 1024;
+        coder.bit(&mut p, false);
+        assert_eq!(coder.raw.0, 1024);
+        coder.length = true;
+        let mut p = 2048;
+        coder.bit(&mut p, false);
+        assert_eq!(coder.raw.0, 2048);
+    }
 
     #[test]
     fn recurrent_profiles_agree_across_count_rescaling() {
@@ -882,6 +1016,8 @@ mod tests {
             Profile::LengthBase,
             Profile::LengthTensor,
             Profile::AllAdditive,
+            Profile::CalibrationScalar,
+            Profile::CalibrationChain,
         ] {
             let payload = encode(&input, profile, None);
             assert_eq!(decode(&payload, input.len(), profile).unwrap(), input);
