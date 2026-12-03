@@ -22,6 +22,12 @@ enum Profile {
     AllAdditive,
     CalibrationScalar,
     CalibrationChain,
+    ContextIndependent,
+    ContextAdaptive,
+    ContextChain,
+    SupportAdaptive,
+    SupportAllAdditive,
+    SupportChain,
 }
 
 impl Profile {
@@ -29,6 +35,12 @@ impl Profile {
         match name {
             "TBR1" => Ok(Self::Base),
             "TBR3" => Ok(Self::Front),
+            "TKO5" => Ok(Self::SupportAllAdditive),
+            "TKA5" => Ok(Self::SupportAdaptive),
+            "TKH5" => Ok(Self::SupportChain),
+            "TCI4" => Ok(Self::ContextIndependent),
+            "TCA4" => Ok(Self::ContextAdaptive),
+            "TCX4" => Ok(Self::ContextChain),
             "TCS3" => Ok(Self::CalibrationScalar),
             "TCH3" => Ok(Self::CalibrationChain),
             "TLB0" => Ok(Self::AllAdditive),
@@ -62,6 +74,12 @@ impl Profile {
                 | Self::AllAdditive
                 | Self::CalibrationScalar
                 | Self::CalibrationChain
+                | Self::ContextIndependent
+                | Self::ContextAdaptive
+                | Self::ContextChain
+                | Self::SupportAllAdditive
+                | Self::SupportAdaptive
+                | Self::SupportChain
         ) {
             MAX_BLOCK
         } else {
@@ -78,6 +96,7 @@ const HALF: u64 = 1 << 31;
 const QUARTER: u64 = HALF / 2;
 
 trait Bits {
+    fn context(&mut self, _tag: usize, _front: u8, _older: u8) {}
     fn bit(&mut self, probability: &mut u16, expected: bool) -> bool;
 }
 
@@ -89,7 +108,98 @@ struct Lane {
     bias: i32,
 }
 
+struct ContextSwitch {
+    short: Vec<[u8; 2]>,
+    pair: Vec<[u8; 2]>,
+    weights: Vec<[u64; 2]>,
+    site: [usize; 3],
+    profile: Profile,
+}
+
+impl ContextSwitch {
+    fn new(profile: Profile) -> Self {
+        Self {
+            short: vec![[0; 2]; 1 << 18],
+            pair: vec![[0; 2]; 1 << 20],
+            weights: vec![
+                [16384; 2];
+                if matches!(
+                    profile,
+                    Profile::SupportAllAdditive | Profile::SupportAdaptive | Profile::SupportChain
+                ) {
+                    256
+                } else {
+                    64
+                }
+            ],
+            site: [0; 3],
+            profile,
+        }
+    }
+
+    fn emission(row: [u8; 2], prior: u64) -> u64 {
+        let zeros = u64::from(row[0]);
+        ((4096 * zeros + 16 * prior) / (16 + zeros + u64::from(row[1]))).clamp(1, 4095)
+    }
+
+    fn bit<B: Bits>(&mut self, raw: &mut B, p: &mut u16, expected: bool) -> bool {
+        let [tag, front, older] = self.site;
+        let short = &mut self.short[tag * 256 + front];
+        let key = ((tag as u32 * 256 + front as u32) * 256 + older as u32).wrapping_mul(2654435761);
+        let pair = &mut self.pair[(key >> 12) as usize];
+        let base = u64::from(*p);
+        let local = Self::emission(*short, base);
+        let deep = Self::emission(*pair, local);
+        let support = if matches!(
+            self.profile,
+            Profile::SupportAllAdditive | Profile::SupportAdaptive | Profile::SupportChain
+        ) {
+            match u16::from(pair[0]) + u16::from(pair[1]) {
+                0..=3 => 0,
+                4..=15 => 1,
+                16..=63 => 2,
+                _ => 3,
+            }
+        } else {
+            0
+        };
+        let w = &mut self.weights[support * 64 + (tag >> 8) * 16 + (base as usize >> 8)];
+        let wb = 65536 - w[0] - w[1];
+        let mut mixed = ((wb * base + w[0] * local + w[1] * deep + 32768) / 65536) as u16;
+        let bit = raw.bit(&mut mixed, expected);
+        if !matches!(self.profile, Profile::ContextIndependent) {
+            let obs = |q| if bit { 4096 - q } else { q };
+            let a = w[0] * obs(local);
+            let b = w[1] * obs(deep);
+            let sum = wb * obs(base) + a + b;
+            if matches!(
+                self.profile,
+                Profile::SupportAllAdditive | Profile::SupportAdaptive | Profile::ContextAdaptive
+            ) {
+                // Smooth responsibilities for 32 observations and retain a common prior.
+                for (weight, mass) in w.iter_mut().zip([a, b]) {
+                    let target = 64 + 65280 * mass / sum;
+                    *weight = (31 * *weight + target + 16) / 32;
+                }
+            } else {
+                w[0] = 64 + 65280 * a / sum;
+                w[1] = 64 + 65280 * b / sum;
+            }
+        }
+        for row in [short, pair] {
+            row[usize::from(bit)] += 1;
+            if u16::from(row[0]) + u16::from(row[1]) >= 192 {
+                row[0] /= 2;
+                row[1] /= 2;
+            }
+        }
+        adapt(p, bit);
+        bit
+    }
+}
+
 struct Calibrated<B> {
+    contexts: Option<ContextSwitch>,
     raw: B,
     lanes: Option<Box<[Lane; 64]>>,
     chain: bool,
@@ -113,6 +223,16 @@ impl<B: Bits> Calibrated<B> {
             )
         });
         Self {
+            contexts: matches!(
+                profile,
+                Profile::ContextIndependent
+                    | Profile::ContextAdaptive
+                    | Profile::ContextChain
+                    | Profile::SupportAllAdditive
+                    | Profile::SupportAdaptive
+                    | Profile::SupportChain
+            )
+            .then(|| ContextSwitch::new(profile)),
             raw,
             lanes,
             chain: matches!(profile, Profile::CalibrationChain),
@@ -122,7 +242,15 @@ impl<B: Bits> Calibrated<B> {
 }
 
 impl<B: Bits> Bits for Calibrated<B> {
+    fn context(&mut self, tag: usize, front: u8, older: u8) {
+        if let Some(model) = &mut self.contexts {
+            model.site = [tag, usize::from(front), usize::from(older)];
+        }
+    }
     fn bit(&mut self, general: &mut u16, expected: bool) -> bool {
+        if let Some(model) = &mut self.contexts {
+            return model.bit(&mut self.raw, general, expected);
+        }
         let Some(lanes) = &mut self.lanes else {
             return self.raw.bit(general, expected);
         };
@@ -611,9 +739,17 @@ struct Runs {
 
 impl Runs {
     fn new(profile: Profile) -> Self {
-        let profile = if matches!(
+        let profile = if matches!(profile, Profile::SupportAllAdditive) {
+            Profile::AllAdditive
+        } else if matches!(
             profile,
-            Profile::CalibrationScalar | Profile::CalibrationChain
+            Profile::CalibrationScalar
+                | Profile::CalibrationChain
+                | Profile::ContextIndependent
+                | Profile::ContextAdaptive
+                | Profile::ContextChain
+                | Profile::SupportAdaptive
+                | Profile::SupportChain
         ) {
             Profile::LengthTensor
         } else {
@@ -678,6 +814,7 @@ impl Runs {
         let front = usize::from(self.order[0]) * 9 * 8 + context;
         let mut level = 0;
         while level < 8 {
+            coder.context(level, self.order[0], self.order[1]);
             let general = &mut self.rank_magnitude[context * 9 + level];
             let bit = if let Some(model) = self.returns.as_mut().filter(|_| level == 0) {
                 let state = self.rank_log.min(3) * 4 + self.length_log.min(3);
@@ -701,6 +838,7 @@ impl Runs {
         }
         let mut prefix = 1;
         for shift in (0..level).rev() {
+            coder.context(256 + (prefix & 255), self.order[0], self.order[1]);
             let general = &mut self.rank_bits[context * 512 + prefix];
             let expected = value & (1 << shift) != 0;
             let bit = if let Some(model) = self.choice.as_mut().filter(|_| shift == 0) {
@@ -755,6 +893,7 @@ impl Runs {
         let mag = (context * 4 + self.length_log.min(3)) * width;
         let mut level = 0;
         while level < self.length_cap {
+            coder.context(512 + level, byte, self.order[1]);
             let general = &mut self.length_magnitude[mag + level];
             let bit = if let Some(model) = self.lengths.get_mut(level) {
                 let state = usize::from(self.previous_length[usize::from(byte)].min(3)) * 4
@@ -779,6 +918,7 @@ impl Runs {
         }
         let mut result = 1;
         for shift in (0..level).rev() {
+            coder.context(768 + (result & 255), byte, self.order[1]);
             let bit = coder.bit(
                 &mut self.length_bits[(context * width + level) * width + shift],
                 value & (1 << shift) != 0,
@@ -957,6 +1097,12 @@ mod tests {
             (Profile::AllAdditive, 0x122b5f9cb47d67a1),
             (Profile::SymbolClasses, 0x3d6607e7c7574fe9),
             (Profile::LengthTensor, 0x55f75d6b1f9b9874),
+            (Profile::ContextIndependent, 0x050612e607ca416a),
+            (Profile::ContextAdaptive, 0xffc585435ba2881a),
+            (Profile::ContextChain, 0xb0411a3100e288a5),
+            (Profile::SupportAllAdditive, 0x5b7d87ac6c0d559e),
+            (Profile::SupportAdaptive, 0xb5f2411450093ce2),
+            (Profile::SupportChain, 0xc6e0e24b9027261b),
         ] {
             let payload = encode(&runs, profile, None);
             let digest = payload.iter().fold(0xcbf29ce484222325u64, |h, &b| {
@@ -1018,6 +1164,12 @@ mod tests {
             Profile::AllAdditive,
             Profile::CalibrationScalar,
             Profile::CalibrationChain,
+            Profile::ContextIndependent,
+            Profile::ContextAdaptive,
+            Profile::ContextChain,
+            Profile::SupportAllAdditive,
+            Profile::SupportAdaptive,
+            Profile::SupportChain,
         ] {
             let payload = encode(&input, profile, None);
             assert_eq!(decode(&payload, input.len(), profile).unwrap(), input);
