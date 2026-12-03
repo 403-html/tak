@@ -37,6 +37,7 @@ enum Profile {
     GeometrySmooth,
     GeometryChain,
     OddsFixed,
+    OddsDirect,
     OddsSmooth,
     OddsChain,
 }
@@ -46,6 +47,7 @@ impl Profile {
         match name {
             "TBR1" => Ok(Self::Base),
             "TBR3" => Ok(Self::Front),
+            "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
             "TCH9" => Ok(Self::OddsChain),
@@ -89,6 +91,7 @@ impl Profile {
             | Self::GeometryFixed
             | Self::GeometrySmooth
             | Self::GeometryChain
+            | Self::OddsDirect
             | Self::OddsFixed
             | Self::OddsSmooth
             | Self::OddsChain
@@ -127,6 +130,7 @@ impl Profile {
                 | Self::GeometryFixed
                 | Self::GeometrySmooth
                 | Self::GeometryChain
+                | Self::OddsDirect
                 | Self::OddsFixed
                 | Self::OddsSmooth
                 | Self::OddsChain
@@ -183,18 +187,7 @@ impl ExtraContext {
             base
         };
         let deep = ContextSwitch::emission(*row, local);
-        let mut mixed = (((65536 - *w) * base + *w * deep + 32768) / 65536) as u16;
-        let bit = raw.bit(&mut mixed, expected);
-        if !matches!(self.profile, Profile::ThirdFixed | Profile::GeometryFixed) {
-            let obs = |q| if bit { 4096 - q } else { q };
-            let mass = *w * obs(deep);
-            let posterior = 128 + 65280 * mass / ((65536 - *w) * obs(base) + mass);
-            *w = if matches!(self.profile, Profile::ThirdSmooth | Profile::GeometrySmooth) {
-                (31 * *w + posterior + 16) / 32
-            } else {
-                posterior
-            };
-        }
+        let bit = mixture_bit(self.profile, raw, w, base, deep, expected);
         if let Some(counts) = &mut self.geometry_counts {
             let prefix = ((key >> 8).wrapping_mul(11400714819323198485) >> 44) as usize;
             observe_count(&mut counts[prefix], bit);
@@ -202,6 +195,35 @@ impl ExtraContext {
         observe_count(row, bit);
         bit
     }
+}
+
+fn mixture_bit<B: Bits>(
+    profile: Profile,
+    raw: &mut B,
+    w: &mut u64,
+    base: u64,
+    expert: u64,
+    expected: bool,
+) -> bool {
+    let mut frequency = (((65536 - *w) * base + *w * expert + 32768) / 65536) as u16;
+    let bit = raw.bit(&mut frequency, expected);
+    if !matches!(
+        profile,
+        Profile::ThirdFixed | Profile::GeometryFixed | Profile::OddsFixed
+    ) {
+        let likelihood = |x| if bit { 4096 - x } else { x };
+        let mass = *w * likelihood(expert);
+        let posterior = 128 + 65280 * mass / ((65536 - *w) * likelihood(base) + mass);
+        *w = if matches!(
+            profile,
+            Profile::ThirdSmooth | Profile::GeometrySmooth | Profile::OddsSmooth
+        ) {
+            (31 * *w + posterior + 16) / 32
+        } else {
+            posterior
+        };
+    }
+    bit
 }
 
 fn observe_count(row: &mut [u8; 2], bit: bool) {
@@ -244,12 +266,12 @@ impl LocalResidual {
 }
 
 #[derive(Clone, Copy, Default)]
-struct OddsRow {
+struct FrequencyRow {
     expected: u32,
     observed: u32,
 }
 
-impl OddsRow {
+impl FrequencyRow {
     fn predict(&self, x: u64) -> u64 {
         let denom = u64::from(self.expected) + 32768;
         ((x * (u64::from(self.observed) + 32768) + denom / 2) / denom).clamp(1, 4095)
@@ -266,15 +288,15 @@ impl OddsRow {
     }
 }
 
-struct OddsCalibration {
-    coarse: [OddsRow; 104],
-    fine: Vec<OddsRow>,
+struct FrequencyCalibration {
+    coarse: [FrequencyRow; 104],
+    fine: Vec<FrequencyRow>,
     weights: [u64; 416],
     history: [usize; 4],
     profile: Profile,
 }
 
-impl OddsCalibration {
+impl FrequencyCalibration {
     fn bit<B: Bits>(
         &mut self,
         raw: &mut B,
@@ -294,18 +316,12 @@ impl OddsCalibration {
         let adjusted = fine.predict(local);
         let q = if p > 2048 { 4096 - adjusted } else { adjusted };
         let w = &mut self.weights[lane];
-        let mut mixed = (((65536 - *w) * u64::from(p) + *w * q + 32768) / 65536) as u16;
-        let bit = raw.bit(&mut mixed, expected);
-        if !matches!(self.profile, Profile::OddsFixed) {
-            let obs = |x| if bit { 4096 - x } else { x };
-            let mass = *w * obs(q);
-            let posterior = 128 + 65280 * mass / ((65536 - *w) * obs(u64::from(p)) + mass);
-            *w = if matches!(self.profile, Profile::OddsSmooth) {
-                (31 * *w + posterior + 16) / 32
-            } else {
-                posterior
-            };
-        }
+        let bit = if matches!(self.profile, Profile::OddsDirect) {
+            let mut frequency = q as u16;
+            raw.bit(&mut frequency, expected)
+        } else {
+            mixture_bit(self.profile, raw, w, u64::from(p), q, expected)
+        };
         let rare = bit == (p > 2048);
         coarse.observe(u as u32, rare);
         fine.observe(local as u32, rare);
@@ -315,7 +331,7 @@ impl OddsCalibration {
 }
 
 struct ContextSwitch {
-    odds: Option<OddsCalibration>,
+    calibration: Option<FrequencyCalibration>,
     residual: Option<LocalResidual>,
     third: Option<ExtraContext>,
     short: Vec<[u8; 2]>,
@@ -328,13 +344,13 @@ struct ContextSwitch {
 impl ContextSwitch {
     fn new(profile: Profile) -> Self {
         Self {
-            odds: matches!(
+            calibration: matches!(
                 profile,
-                Profile::OddsFixed | Profile::OddsChain | Profile::OddsSmooth
+                Profile::OddsDirect | Profile::OddsFixed | Profile::OddsChain | Profile::OddsSmooth
             )
-            .then(|| OddsCalibration {
-                coarse: [OddsRow::default(); 104],
-                fine: vec![OddsRow::default(); 416 * 256],
+            .then(|| FrequencyCalibration {
+                coarse: [FrequencyRow::default(); 104],
+                fine: vec![FrequencyRow::default(); 416 * 256],
                 weights: [32768; 416],
                 history: [0; 4],
                 profile,
@@ -422,7 +438,7 @@ impl ContextSwitch {
                 (prefix * 256 + older as u64) * 256 + third as u64
             };
             model.bit(raw, key, tag, mixed, expected)
-        } else if let Some(model) = &mut self.odds {
+        } else if let Some(model) = &mut self.calibration {
             model.bit(raw, tag >> 8, front, mixed, expected)
         } else if let Some(model) = &mut self.residual {
             model.bit(raw, (key >> 12) as usize, mixed, expected)
@@ -1333,6 +1349,23 @@ mod tests {
     use super::{Profile, decode, encode};
 
     #[test]
+    fn frequency_calibration_starts_neutral_and_halves_both_masses() {
+        let mut row = super::FrequencyRow::default();
+        for p in [1, 2, 1024, 2048, 4095] {
+            assert_eq!(row.predict(p), p);
+        }
+        row.expected = 4194303;
+        row.observed = 32769;
+        row.observe(2, true);
+        assert_eq!((row.expected, row.observed), (2097153, 20480));
+        row.expected = 65537;
+        row.observed = 4194304;
+        row.observe(1, true);
+        assert_eq!((row.expected, row.observed), (32769, 2101248));
+        assert_eq!(row.predict(2048), 4095);
+    }
+
+    #[test]
     fn calibration_chain_decodes_rfc_0113_vector() {
         let sorted = b"FEDDCCCCBBBBBBBBAAAAAAAAAAAAAAAA";
         let payload = [
@@ -1397,6 +1430,7 @@ mod tests {
             (Profile::GeometryFixed, 0x7e126b2d1c2ec87d),
             (Profile::GeometrySmooth, 0xcce20e9558fd42b2),
             (Profile::GeometryChain, 0xa9d4491ac43ccacd),
+            (Profile::OddsDirect, 0x6603ab5e480c7641),
             (Profile::OddsFixed, 0x31960b3930a79b6d),
             (Profile::OddsSmooth, 0x10b624da68909806),
             (Profile::OddsChain, 0x45aba85baab4f1a5),
@@ -1477,6 +1511,7 @@ mod tests {
             Profile::GeometryFixed,
             Profile::GeometrySmooth,
             Profile::GeometryChain,
+            Profile::OddsDirect,
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,

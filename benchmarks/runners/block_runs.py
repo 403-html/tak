@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import zlib
 
 BLOCK_SIZES = {
-    b"TCF9": 128 << 20, b"TCS9": 128 << 20, b"TCH9": 128 << 20,
+    b"TCD9": 128 << 20, b"TCF9": 128 << 20, b"TCS9": 128 << 20, b"TCH9": 128 << 20,
     b"TGF8": 128 << 20, b"TGS8": 128 << 20, b"TGH8": 128 << 20,
     b"TRH7": 128 << 20, b"TRS7": 128 << 20,
     b"TTF6": 128 << 20, b"TTS6": 128 << 20, b"TTH6": 128 << 20,
