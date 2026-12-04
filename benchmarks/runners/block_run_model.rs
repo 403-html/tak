@@ -150,6 +150,15 @@ const HALF: u64 = 1 << 31;
 const QUARTER: u64 = HALF / 2;
 
 trait Bits {
+    fn fine_history(
+        &mut self,
+        _family: usize,
+        _group: usize,
+        _front: usize,
+        recent: usize,
+    ) -> usize {
+        recent
+    }
     fn order_inputs(&mut self, _freq: [u16; 3], _support: usize, _family: usize) {}
     fn context(&mut self, _tag: usize, _front: u8, _older: u8, _third: u8, _geometry: usize) {}
     fn bit(&mut self, probability: &mut u16, expected: bool) -> bool;
@@ -312,7 +321,8 @@ impl FrequencyCalibration {
         let group = family * 26 + bin;
         let lane = group * 4 + self.history[family];
         let coarse = &mut self.coarse[group];
-        let fine = &mut self.fine[lane * 256 + front];
+        let slot = raw.fine_history(family, group, front, self.history[family]);
+        let fine = &mut self.fine[(group * 4 + slot) * 256 + front];
         let local = coarse.predict(u);
         let adjusted = fine.predict(local);
         let q = if p > 2048 { 4096 - adjusted } else { adjusted };
@@ -1319,6 +1329,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     #[cfg(disagreement_probe)]
     if let [mode, input] = args.as_slice() {
+        if let Some(selector) = mode.strip_prefix("score-history-") {
+            return disagreement_probe::history_run(input, selector);
+        }
         if mode == "score-disagreement" || mode == "score-disagreement-32" {
             return disagreement_probe::run(input, mode == "score-disagreement-32");
         }
