@@ -20,7 +20,11 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--calibration-history', choices=('recent','pooled','rotation','delayed'))
     modes.add_argument('--winner-window', type=int, choices=(1, 32), default=1)
+    modes.add_argument('--weight-history', choices=('recent','pooled','rotation','delayed'))
+    parser.add_argument('--smooth', action='store_true', help='use the smoothed weight-history control')
     args = parser.parse_args()
+    if args.smooth and not args.weight_history:
+        parser.error('--smooth requires --weight-history')
     resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
     size = args.bytes if args.bytes is not None else args.input.stat().st_size - args.offset
     if not 0 < size <= 128 << 20 or args.offset < 0:
@@ -47,6 +51,9 @@ def main():
         mode = 'score-disagreement-32' if args.winner_window == 32 else 'score-disagreement'
         if args.calibration_history:
             mode = 'score-history-' + args.calibration_history
+        if args.weight_history:
+            update = 'smooth' if args.smooth else 'chain'
+            mode = f'score-weight-{update}-{args.weight_history}'
         subprocess.run([args.probe.resolve(), mode, path], check=True)
         elapsed = time.monotonic() - start
         r = resource.getrusage(resource.RUSAGE_CHILDREN)
