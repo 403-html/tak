@@ -97,7 +97,8 @@ proportion to each change. Cross-platform behavior must remain covered by CI.
   update the README benchmark table, performance line, result link, and exact
   distance-to-goal figures in the same change. Do not leave the README pointing
   to a superseded profile. Keep one TAK row per corpus. Preserve earlier
-  profiles in the linked experiment reports.
+  profiles in the linked experiment reports. Sort the README comparison by
+  measured enwik9 artifact bytes, smallest first. Put unmeasured profiles last.
 - When a new full enwik9 result becomes the best, update the README milestone
   image alt text and the position, label, and description in
   `docs/enwik9-milestones.svg`. Use the complete artifact size and the formula

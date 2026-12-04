@@ -187,6 +187,78 @@ pub(super) fn run(path: &str, window: bool) -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
+enum HistorySelector {
+    Recent,
+    Pooled,
+    Rotation(Vec<u8>),
+    Delayed([u32; 4]),
+}
+
+struct HistoryScore {
+    selector: HistorySelector,
+    family: usize,
+    loss: [f64; 4],
+    events: [u64; 4],
+    costs: Vec<f64>,
+}
+
+impl Bits for HistoryScore {
+    fn fine_history(&mut self, family: usize, group: usize, front: usize, recent: usize) -> usize {
+        self.family = family;
+        match &mut self.selector {
+            HistorySelector::Recent => recent,
+            HistorySelector::Pooled => 0,
+            HistorySelector::Rotation(rows) => {
+                let w = &mut rows[group * 256 + front];
+                let slot = *w;
+                *w = (slot + 1) & 3;
+                usize::from(slot)
+            }
+            HistorySelector::Delayed(register) => {
+                register[family] = (register[family] << 1) | (recent as u32 & 1);
+                ((register[family] >> 16) & 3) as usize
+            }
+        }
+    }
+
+    fn bit(&mut self, frequency: &mut u16, bit: bool) -> bool {
+        self.loss[self.family] += self.costs[likelihood(u32::from(*frequency), bit) as usize];
+        self.events[self.family] += 1;
+        adapt(frequency, bit);
+        bit
+    }
+}
+
+pub(super) fn history_run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Error>> {
+    if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
+        return Err("expected one sorted block".into());
+    }
+    let selector = match mode {
+        "recent" => HistorySelector::Recent,
+        "pooled" => HistorySelector::Pooled,
+        "rotation" => HistorySelector::Rotation(vec![0; 104 * 256]),
+        "delayed" => HistorySelector::Delayed([0; 4]),
+        _ => return Err("unknown history selector".into()),
+    };
+    let score = HistoryScore {
+        selector,
+        family: 0,
+        loss: [0.; 4],
+        events: [0; 4],
+        costs: (0..SCALE).map(|p| -(f64::from(p) / 4096.).log2()).collect(),
+    };
+    let profile = Profile::OddsChain;
+    let mut coder = Calibrated::new(score, profile);
+    encode_runs(&std::fs::read(path)?, profile, None, &mut coder);
+    for f in 0..4 {
+        println!(
+            "history\t{mode}\t{f}\t{}\t{:.9}",
+            coder.raw.events[f], coder.raw.loss[f]
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,5 +284,33 @@ mod tests {
                 assert_eq!(u64::from(posterior(w, p, q)), 4096 * right / (left + right));
             }
         }
+    }
+    #[test]
+    fn delayed_history_counts_family_visits_and_rotation_counts_site_visits() {
+        let mut scorer = HistoryScore {
+            selector: HistorySelector::Delayed([0; 4]),
+            family: 0,
+            events: [0; 4],
+            loss: [0.; 4],
+            costs: Vec::new(),
+        };
+        for visit in 0..20 {
+            let recent = [1, 3, 2, 0][visit % 4];
+            let slot = scorer.fine_history(0, 0, 65, recent);
+            assert_eq!(
+                slot,
+                if visit < 16 {
+                    0
+                } else {
+                    [1, 3, 2, 0][visit - 16]
+                }
+            );
+            assert_eq!(scorer.fine_history(1, 26, 65, 0), 0);
+        }
+        scorer.selector = HistorySelector::Rotation(vec![0; 104 * 256]);
+        for visit in 0..9 {
+            assert_eq!(scorer.fine_history(0, 0, 65, 3), visit % 4);
+        }
+        assert_eq!(scorer.fine_history(0, 0, 66, 3), 0);
     }
 }

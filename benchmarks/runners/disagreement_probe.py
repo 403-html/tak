@@ -17,7 +17,9 @@ def main():
         parser.add_argument(arg, type=Path)
     parser.add_argument('--offset', type=int, default=0)
     parser.add_argument('--bytes', type=int)
-    parser.add_argument('--winner-window', type=int, choices=(1, 32), default=1)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--calibration-history', choices=('recent','pooled','rotation','delayed'))
+    modes.add_argument('--winner-window', type=int, choices=(1, 32), default=1)
     args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
     size = args.bytes if args.bytes is not None else args.input.stat().st_size - args.offset
@@ -43,6 +45,8 @@ def main():
         del work, buf, data
         start = time.monotonic()
         mode = 'score-disagreement-32' if args.winner_window == 32 else 'score-disagreement'
+        if args.calibration_history:
+            mode = 'score-history-' + args.calibration_history
         subprocess.run([args.probe.resolve(), mode, path], check=True)
         elapsed = time.monotonic() - start
         r = resource.getrusage(resource.RUSAGE_CHILDREN)
