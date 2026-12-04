@@ -31,21 +31,22 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 Sizes include stream headers and required metadata. Calgary totals 18
 independently compressed files. enwik9 is one 1 GB file. Both TAK results
-restored every byte exactly.
+restored every byte exactly. Rows are ordered by enwik9 size, smallest first.
+Unmeasured profiles appear last.
 
 | Compressor | Calgary bytes | enwik9 bytes |
 |---|---:|---:|
+| M2f · Kanzi TPAQX | 731,722 | 161,713,452 |
+| M2e · libbsc / bsc | 805,814 | 164,205,798 |
+| M2d · ZPAQ method 5 | 718,255 | 168,590,741 |
+| M2c · lrzip + ZPAQ | 730,326 | 169,690,184 |
+| M2b · bzip3 | 802,791 | 169,990,721 |
+| M2a · 7-Zip PPMd | 782,131 | 178,828,757 |
 | **TAK** | **821,146** | **188,450,414** |
 | xz -9e -T1 with 512 MiB dictionary | — | 199,435,536 |
 | xz -9 -T1 | 885,716 | 213,370,900 |
 | Zstandard -19 | 921,073 | 235,328,939 |
 | gzip -9 | 1,059,335 | 322,591,988 |
-| M2a · 7-Zip PPMd | 782,131 | 178,828,757 |
-| M2b · bzip3 | 802,791 | 169,990,721 |
-| M2c · lrzip + ZPAQ | 730,326 | 169,690,184 |
-| M2d · ZPAQ method 5 | 718,255 | 168,590,741 |
-| M2e · libbsc / bsc | 805,814 | 164,205,798 |
-| M2f · Kanzi TPAQX | 731,722 | 161,713,452 |
 | M2g · ZPAQ custom max6 | Unmeasured | Unmeasured |
 | M3a · PAQ8PX | Unmeasured | Unmeasured |
 
