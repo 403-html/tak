@@ -195,6 +195,7 @@ enum HistorySelector {
 }
 
 struct HistoryScore {
+    weight_only: bool,
     selector: HistorySelector,
     family: usize,
     loss: [f64; 4],
@@ -202,14 +203,13 @@ struct HistoryScore {
     costs: Vec<f64>,
 }
 
-impl Bits for HistoryScore {
-    fn fine_history(&mut self, family: usize, group: usize, front: usize, recent: usize) -> usize {
-        self.family = family;
+impl HistoryScore {
+    fn select(&mut self, family: usize, site: usize, recent: usize) -> usize {
         match &mut self.selector {
             HistorySelector::Recent => recent,
             HistorySelector::Pooled => 0,
             HistorySelector::Rotation(rows) => {
-                let w = &mut rows[group * 256 + front];
+                let w = &mut rows[site];
                 let slot = *w;
                 *w = (slot + 1) & 3;
                 usize::from(slot)
@@ -220,7 +220,24 @@ impl Bits for HistoryScore {
             }
         }
     }
+}
 
+impl Bits for HistoryScore {
+    fn fine_history(&mut self, family: usize, group: usize, front: usize, recent: usize) -> usize {
+        self.family = family;
+        if self.weight_only {
+            recent
+        } else {
+            self.select(family, group * 256 + front, recent)
+        }
+    }
+    fn weight_history(&mut self, family: usize, group: usize, recent: usize) -> usize {
+        if self.weight_only {
+            self.select(family, group, recent)
+        } else {
+            recent
+        }
+    }
     fn bit(&mut self, frequency: &mut u16, bit: bool) -> bool {
         self.loss[self.family] += self.costs[likelihood(u32::from(*frequency), bit) as usize];
         self.events[self.family] += 1;
@@ -229,25 +246,35 @@ impl Bits for HistoryScore {
     }
 }
 
-pub(super) fn history_run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub(super) fn history_run(
+    path: &str,
+    mode: &str,
+    weight_only: bool,
+    smooth: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
         return Err("expected one sorted block".into());
     }
     let selector = match mode {
         "recent" => HistorySelector::Recent,
         "pooled" => HistorySelector::Pooled,
-        "rotation" => HistorySelector::Rotation(vec![0; 104 * 256]),
+        "rotation" => HistorySelector::Rotation(vec![0; if weight_only { 104 } else { 104 * 256 }]),
         "delayed" => HistorySelector::Delayed([0; 4]),
         _ => return Err("unknown history selector".into()),
     };
     let score = HistoryScore {
+        weight_only,
         selector,
         family: 0,
         loss: [0.; 4],
         events: [0; 4],
         costs: (0..SCALE).map(|p| -(f64::from(p) / 4096.).log2()).collect(),
     };
-    let profile = Profile::OddsChain;
+    let profile = if smooth {
+        Profile::OddsSmooth
+    } else {
+        Profile::OddsChain
+    };
     let mut coder = Calibrated::new(score, profile);
     encode_runs(&std::fs::read(path)?, profile, None, &mut coder);
     for f in 0..4 {
@@ -288,6 +315,7 @@ mod tests {
     #[test]
     fn delayed_history_counts_family_visits_and_rotation_counts_site_visits() {
         let mut scorer = HistoryScore {
+            weight_only: false,
             selector: HistorySelector::Delayed([0; 4]),
             family: 0,
             events: [0; 4],
@@ -312,5 +340,21 @@ mod tests {
             assert_eq!(scorer.fine_history(0, 0, 65, 3), visit % 4);
         }
         assert_eq!(scorer.fine_history(0, 0, 66, 3), 0);
+    }
+    #[test]
+    fn weight_rotation_preserves_the_fine_slot_and_counts_each_decision_once() {
+        let mut scorer = HistoryScore {
+            weight_only: true,
+            selector: HistorySelector::Rotation(vec![0; 104]),
+            family: 0,
+            loss: [0.; 4],
+            events: [0; 4],
+            costs: Vec::new(),
+        };
+        for visit in 0..9 {
+            assert_eq!(scorer.weight_history(1, 26, 2), visit % 4);
+            assert_eq!(scorer.fine_history(1, 26, visit, 2), 2);
+        }
+        assert_eq!(scorer.weight_history(1, 27, 2), 0);
     }
 }

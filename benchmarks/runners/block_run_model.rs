@@ -159,6 +159,9 @@ trait Bits {
     ) -> usize {
         recent
     }
+    fn weight_history(&mut self, _family: usize, _group: usize, recent: usize) -> usize {
+        recent
+    }
     fn order_inputs(&mut self, _freq: [u16; 3], _support: usize, _family: usize) {}
     fn context(&mut self, _tag: usize, _front: u8, _older: u8, _third: u8, _geometry: usize) {}
     fn bit(&mut self, probability: &mut u16, expected: bool) -> bool;
@@ -319,7 +322,7 @@ impl FrequencyCalibration {
         let k = u.ilog2();
         let bin = 2 * k as usize + ((2 * (u - (1 << k))) >> k) as usize;
         let group = family * 26 + bin;
-        let lane = group * 4 + self.history[family];
+        let lane = group * 4 + raw.weight_history(family, group, self.history[family]);
         let coarse = &mut self.coarse[group];
         let slot = raw.fine_history(family, group, front, self.history[family]);
         let fine = &mut self.fine[(group * 4 + slot) * 256 + front];
@@ -1330,7 +1333,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(disagreement_probe)]
     if let [mode, input] = args.as_slice() {
         if let Some(selector) = mode.strip_prefix("score-history-") {
-            return disagreement_probe::history_run(input, selector);
+            return disagreement_probe::history_run(input, selector, false, false);
+        }
+        for (prefix, smooth) in [
+            ("score-weight-chain-", false),
+            ("score-weight-smooth-", true),
+        ] {
+            if let Some(selector) = mode.strip_prefix(prefix) {
+                return disagreement_probe::history_run(input, selector, true, smooth);
+            }
         }
         if mode == "score-disagreement" || mode == "score-disagreement-32" {
             return disagreement_probe::run(input, mode == "score-disagreement-32");
