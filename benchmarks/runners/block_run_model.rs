@@ -162,6 +162,7 @@ trait Bits {
     fn weight_history(&mut self, _family: usize, _group: usize, recent: usize) -> usize {
         recent
     }
+    fn observe_site(&mut self, _group: usize, _front: usize, _rare: bool) {}
     fn order_inputs(&mut self, _freq: [u16; 3], _support: usize, _family: usize) {}
     fn context(&mut self, _tag: usize, _front: u8, _older: u8, _third: u8, _geometry: usize) {}
     fn bit(&mut self, probability: &mut u16, expected: bool) -> bool;
@@ -337,6 +338,7 @@ impl FrequencyCalibration {
             mixture_bit(self.profile, raw, w, u64::from(p), q, expected)
         };
         let rare = bit == (p > 2048);
+        raw.observe_site(group, front, rare);
         coarse.observe(u as u32, rare);
         fine.observe(local as u32, rare);
         self.history[family] = (2 * self.history[family] + usize::from(rare)) & 3;
@@ -1332,6 +1334,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     #[cfg(disagreement_probe)]
     if let [mode, input] = args.as_slice() {
+        if let Some(selector) = mode.strip_prefix("score-history-smooth-") {
+            return disagreement_probe::history_run(input, selector, false, true);
+        }
         if let Some(selector) = mode.strip_prefix("score-history-") {
             return disagreement_probe::history_run(input, selector, false, false);
         }
