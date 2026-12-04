@@ -28,6 +28,18 @@ enum Profile {
     SupportAdaptive,
     SupportAllAdditive,
     SupportChain,
+    ThirdFixed,
+    ThirdSmooth,
+    ThirdChain,
+    LocalResidualChain,
+    LocalResidualScalar,
+    GeometryFixed,
+    GeometrySmooth,
+    GeometryChain,
+    OddsFixed,
+    OddsDirect,
+    OddsSmooth,
+    OddsChain,
 }
 
 impl Profile {
@@ -35,6 +47,18 @@ impl Profile {
         match name {
             "TBR1" => Ok(Self::Base),
             "TBR3" => Ok(Self::Front),
+            "TCD9" => Ok(Self::OddsDirect),
+            "TCF9" => Ok(Self::OddsFixed),
+            "TCS9" => Ok(Self::OddsSmooth),
+            "TCH9" => Ok(Self::OddsChain),
+            "TGF8" => Ok(Self::GeometryFixed),
+            "TGS8" => Ok(Self::GeometrySmooth),
+            "TGH8" => Ok(Self::GeometryChain),
+            "TRH7" => Ok(Self::LocalResidualChain),
+            "TRS7" => Ok(Self::LocalResidualScalar),
+            "TTF6" => Ok(Self::ThirdFixed),
+            "TTS6" => Ok(Self::ThirdSmooth),
+            "TTH6" => Ok(Self::ThirdChain),
             "TKO5" => Ok(Self::SupportAllAdditive),
             "TKA5" => Ok(Self::SupportAdaptive),
             "TKH5" => Ok(Self::SupportChain),
@@ -55,6 +79,24 @@ impl Profile {
             "TBT8" => Ok(Self::Interaction),
             "TBR4" => Ok(Self::Large),
             _ => Err("unsupported run model profile"),
+        }
+    }
+
+    fn inner_profile(self) -> Self {
+        match self {
+            Self::ThirdFixed
+            | Self::ThirdSmooth
+            | Self::ThirdChain
+            | Self::LocalResidualChain
+            | Self::GeometryFixed
+            | Self::GeometrySmooth
+            | Self::GeometryChain
+            | Self::OddsDirect
+            | Self::OddsFixed
+            | Self::OddsSmooth
+            | Self::OddsChain
+            | Self::LocalResidualScalar => Self::SupportAdaptive,
+            other => other,
         }
     }
 
@@ -80,6 +122,18 @@ impl Profile {
                 | Self::SupportAllAdditive
                 | Self::SupportAdaptive
                 | Self::SupportChain
+                | Self::ThirdFixed
+                | Self::ThirdSmooth
+                | Self::ThirdChain
+                | Self::LocalResidualChain
+                | Self::LocalResidualScalar
+                | Self::GeometryFixed
+                | Self::GeometrySmooth
+                | Self::GeometryChain
+                | Self::OddsDirect
+                | Self::OddsFixed
+                | Self::OddsSmooth
+                | Self::OddsChain
         ) {
             MAX_BLOCK
         } else {
@@ -96,7 +150,7 @@ const HALF: u64 = 1 << 31;
 const QUARTER: u64 = HALF / 2;
 
 trait Bits {
-    fn context(&mut self, _tag: usize, _front: u8, _older: u8) {}
+    fn context(&mut self, _tag: usize, _front: u8, _older: u8, _third: u8, _geometry: usize) {}
     fn bit(&mut self, probability: &mut u16, expected: bool) -> bool;
 }
 
@@ -108,23 +162,214 @@ struct Lane {
     bias: i32,
 }
 
+struct ExtraContext {
+    geometry_counts: Option<Vec<[u8; 2]>>,
+    counts: Vec<[u8; 2]>,
+    weights: [u64; 256],
+    profile: Profile,
+}
+
+impl ExtraContext {
+    fn bit<B: Bits>(&mut self, raw: &mut B, key: u64, tag: usize, p: u16, expected: bool) -> bool {
+        let row = &mut self.counts[(key.wrapping_mul(11400714819323198485) >> 44) as usize];
+        let support = match u16::from(row[0]) + u16::from(row[1]) {
+            0..=3 => 0,
+            4..=15 => 1,
+            16..=63 => 2,
+            _ => 3,
+        };
+        let w = &mut self.weights[support * 64 + (tag >> 8) * 16 + usize::from(p >> 8)];
+        let base = u64::from(p);
+        let local = if let Some(counts) = &self.geometry_counts {
+            let prefix = ((key >> 8).wrapping_mul(11400714819323198485) >> 44) as usize;
+            ContextSwitch::emission(counts[prefix], base)
+        } else {
+            base
+        };
+        let deep = ContextSwitch::emission(*row, local);
+        let bit = mixture_bit(self.profile, raw, w, base, deep, expected);
+        if let Some(counts) = &mut self.geometry_counts {
+            let prefix = ((key >> 8).wrapping_mul(11400714819323198485) >> 44) as usize;
+            observe_count(&mut counts[prefix], bit);
+        }
+        observe_count(row, bit);
+        bit
+    }
+}
+
+fn mixture_bit<B: Bits>(
+    profile: Profile,
+    raw: &mut B,
+    w: &mut u64,
+    base: u64,
+    expert: u64,
+    expected: bool,
+) -> bool {
+    let mut frequency = (((65536 - *w) * base + *w * expert + 32768) / 65536) as u16;
+    let bit = raw.bit(&mut frequency, expected);
+    if !matches!(
+        profile,
+        Profile::ThirdFixed | Profile::GeometryFixed | Profile::OddsFixed
+    ) {
+        let likelihood = |x| if bit { 4096 - x } else { x };
+        let mass = *w * likelihood(expert);
+        let posterior = 128 + 65280 * mass / ((65536 - *w) * likelihood(base) + mass);
+        *w = if matches!(
+            profile,
+            Profile::ThirdSmooth | Profile::GeometrySmooth | Profile::OddsSmooth
+        ) {
+            (31 * *w + posterior + 16) / 32
+        } else {
+            posterior
+        };
+    }
+    bit
+}
+
+fn observe_count(row: &mut [u8; 2], bit: bool) {
+    row[usize::from(bit)] += 1;
+    if u16::from(row[0]) + u16::from(row[1]) >= 192 {
+        row[0] /= 2;
+        row[1] /= 2;
+    }
+}
+
+struct LocalResidual {
+    rows: Vec<(u64, u32)>,
+    clock: u64,
+    scalar: bool,
+}
+
+impl LocalResidual {
+    fn bit<B: Bits>(&mut self, raw: &mut B, key: usize, p: u16, expected: bool) -> bool {
+        let (previous, stored) = &mut self.rows[key];
+        let gap = (self.clock - *previous).min(4096);
+        let w = ((4096 - gap) * u64::from(*stored) + gap * 32768 + 2048) / 4096;
+        let base = u64::from(p);
+        let half = 3 * base.min(4096 - base) / 4;
+        let (low, high) = (base - half, base + half);
+        let prediction = ((65536 - w) * low + w * high + 32768) / 65536;
+        let mut frequency = prediction as u16;
+        let bit = raw.bit(&mut frequency, expected);
+        *stored = if self.scalar {
+            let error = if bit { 0 } else { 4096 } - prediction as i64;
+            (w as i64 + 4 * error).clamp(512, 65024) as u32
+        } else {
+            let obs = |q| if bit { 4096 - q } else { q };
+            let mass = w * obs(high);
+            (512 + 64512 * mass / ((65536 - w) * obs(low) + mass)) as u32
+        };
+        *previous = self.clock;
+        self.clock += 1;
+        bit
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct FrequencyRow {
+    expected: u32,
+    observed: u32,
+}
+
+impl FrequencyRow {
+    fn predict(&self, x: u64) -> u64 {
+        let denom = u64::from(self.expected) + 32768;
+        ((x * (u64::from(self.observed) + 32768) + denom / 2) / denom).clamp(1, 4095)
+    }
+
+    fn observe(&mut self, x: u32, rare: bool) {
+        let event = u32::from(rare) * 4096;
+        if self.expected + x > 4194304 || self.observed + event > 4194304 {
+            self.expected /= 2;
+            self.observed /= 2;
+        }
+        self.expected += x;
+        self.observed += event;
+    }
+}
+
+struct FrequencyCalibration {
+    coarse: [FrequencyRow; 104],
+    fine: Vec<FrequencyRow>,
+    weights: [u64; 416],
+    history: [usize; 4],
+    profile: Profile,
+}
+
+impl FrequencyCalibration {
+    fn bit<B: Bits>(
+        &mut self,
+        raw: &mut B,
+        family: usize,
+        front: usize,
+        p: u16,
+        expected: bool,
+    ) -> bool {
+        let u = u64::from(p.min(4096 - p));
+        let k = u.ilog2();
+        let bin = 2 * k as usize + ((2 * (u - (1 << k))) >> k) as usize;
+        let group = family * 26 + bin;
+        let lane = group * 4 + self.history[family];
+        let coarse = &mut self.coarse[group];
+        let fine = &mut self.fine[lane * 256 + front];
+        let local = coarse.predict(u);
+        let adjusted = fine.predict(local);
+        let q = if p > 2048 { 4096 - adjusted } else { adjusted };
+        let w = &mut self.weights[lane];
+        let bit = if matches!(self.profile, Profile::OddsDirect) {
+            let mut frequency = q as u16;
+            raw.bit(&mut frequency, expected)
+        } else {
+            mixture_bit(self.profile, raw, w, u64::from(p), q, expected)
+        };
+        let rare = bit == (p > 2048);
+        coarse.observe(u as u32, rare);
+        fine.observe(local as u32, rare);
+        self.history[family] = (2 * self.history[family] + usize::from(rare)) & 3;
+        bit
+    }
+}
+
 struct ContextSwitch {
+    calibration: Option<FrequencyCalibration>,
+    residual: Option<LocalResidual>,
+    third: Option<ExtraContext>,
     short: Vec<[u8; 2]>,
     pair: Vec<[u8; 2]>,
     weights: Vec<[u64; 2]>,
-    site: [usize; 3],
+    site: [usize; 5],
     profile: Profile,
 }
 
 impl ContextSwitch {
     fn new(profile: Profile) -> Self {
         Self {
+            calibration: matches!(
+                profile,
+                Profile::OddsDirect | Profile::OddsFixed | Profile::OddsChain | Profile::OddsSmooth
+            )
+            .then(|| FrequencyCalibration {
+                coarse: [FrequencyRow::default(); 104],
+                fine: vec![FrequencyRow::default(); 416 * 256],
+                weights: [32768; 416],
+                history: [0; 4],
+                profile,
+            }),
+            residual: matches!(
+                profile,
+                Profile::LocalResidualChain | Profile::LocalResidualScalar
+            )
+            .then(|| LocalResidual {
+                rows: vec![(0, 32768); 1 << 20],
+                clock: 1,
+                scalar: matches!(profile, Profile::LocalResidualScalar),
+            }),
             short: vec![[0; 2]; 1 << 18],
             pair: vec![[0; 2]; 1 << 20],
             weights: vec![
                 [16384; 2];
                 if matches!(
-                    profile,
+                    profile.inner_profile(),
                     Profile::SupportAllAdditive | Profile::SupportAdaptive | Profile::SupportChain
                 ) {
                     256
@@ -132,8 +377,27 @@ impl ContextSwitch {
                     64
                 }
             ],
-            site: [0; 3],
-            profile,
+            site: [0; 5],
+            third: matches!(
+                profile,
+                Profile::ThirdFixed
+                    | Profile::ThirdSmooth
+                    | Profile::ThirdChain
+                    | Profile::GeometryFixed
+                    | Profile::GeometrySmooth
+                    | Profile::GeometryChain
+            )
+            .then(|| ExtraContext {
+                geometry_counts: matches!(
+                    profile,
+                    Profile::GeometryFixed | Profile::GeometrySmooth | Profile::GeometryChain
+                )
+                .then(|| vec![[0; 2]; 1 << 20]),
+                counts: vec![[0; 2]; 1 << 20],
+                weights: [32768; 256],
+                profile,
+            }),
+            profile: profile.inner_profile(),
         }
     }
 
@@ -143,7 +407,7 @@ impl ContextSwitch {
     }
 
     fn bit<B: Bits>(&mut self, raw: &mut B, p: &mut u16, expected: bool) -> bool {
-        let [tag, front, older] = self.site;
+        let [tag, front, older, third, geometry] = self.site;
         let short = &mut self.short[tag * 256 + front];
         let key = ((tag as u32 * 256 + front as u32) * 256 + older as u32).wrapping_mul(2654435761);
         let pair = &mut self.pair[(key >> 12) as usize];
@@ -166,7 +430,21 @@ impl ContextSwitch {
         let w = &mut self.weights[support * 64 + (tag >> 8) * 16 + (base as usize >> 8)];
         let wb = 65536 - w[0] - w[1];
         let mut mixed = ((wb * base + w[0] * local + w[1] * deep + 32768) / 65536) as u16;
-        let bit = raw.bit(&mut mixed, expected);
+        let bit = if let Some(model) = &mut self.third {
+            let prefix = tag as u64 * 256 + front as u64;
+            let key = if model.geometry_counts.is_some() {
+                (prefix * 16 + geometry as u64) * 256 + older as u64
+            } else {
+                (prefix * 256 + older as u64) * 256 + third as u64
+            };
+            model.bit(raw, key, tag, mixed, expected)
+        } else if let Some(model) = &mut self.calibration {
+            model.bit(raw, tag >> 8, front, mixed, expected)
+        } else if let Some(model) = &mut self.residual {
+            model.bit(raw, (key >> 12) as usize, mixed, expected)
+        } else {
+            raw.bit(&mut mixed, expected)
+        };
         if !matches!(self.profile, Profile::ContextIndependent) {
             let obs = |q| if bit { 4096 - q } else { q };
             let a = w[0] * obs(local);
@@ -186,13 +464,8 @@ impl ContextSwitch {
                 w[1] = 64 + 65280 * b / sum;
             }
         }
-        for row in [short, pair] {
-            row[usize::from(bit)] += 1;
-            if u16::from(row[0]) + u16::from(row[1]) >= 192 {
-                row[0] /= 2;
-                row[1] /= 2;
-            }
-        }
+        observe_count(short, bit);
+        observe_count(pair, bit);
         adapt(p, bit);
         bit
     }
@@ -224,7 +497,7 @@ impl<B: Bits> Calibrated<B> {
         });
         Self {
             contexts: matches!(
-                profile,
+                profile.inner_profile(),
                 Profile::ContextIndependent
                     | Profile::ContextAdaptive
                     | Profile::ContextChain
@@ -242,9 +515,15 @@ impl<B: Bits> Calibrated<B> {
 }
 
 impl<B: Bits> Bits for Calibrated<B> {
-    fn context(&mut self, tag: usize, front: u8, older: u8) {
+    fn context(&mut self, tag: usize, front: u8, older: u8, third: u8, geometry: usize) {
         if let Some(model) = &mut self.contexts {
-            model.site = [tag, usize::from(front), usize::from(older)];
+            model.site = [
+                tag,
+                usize::from(front),
+                usize::from(older),
+                usize::from(third),
+                geometry,
+            ];
         }
     }
     fn bit(&mut self, general: &mut u16, expected: bool) -> bool {
@@ -739,6 +1018,7 @@ struct Runs {
 
 impl Runs {
     fn new(profile: Profile) -> Self {
+        let profile = profile.inner_profile();
         let profile = if matches!(profile, Profile::SupportAllAdditive) {
             Profile::AllAdditive
         } else if matches!(
@@ -814,7 +1094,13 @@ impl Runs {
         let front = usize::from(self.order[0]) * 9 * 8 + context;
         let mut level = 0;
         while level < 8 {
-            coder.context(level, self.order[0], self.order[1]);
+            coder.context(
+                level,
+                self.order[0],
+                self.order[1],
+                self.order[2],
+                self.rank_log.min(3) * 4 + self.length_log.min(3),
+            );
             let general = &mut self.rank_magnitude[context * 9 + level];
             let bit = if let Some(model) = self.returns.as_mut().filter(|_| level == 0) {
                 let state = self.rank_log.min(3) * 4 + self.length_log.min(3);
@@ -838,7 +1124,13 @@ impl Runs {
         }
         let mut prefix = 1;
         for shift in (0..level).rev() {
-            coder.context(256 + (prefix & 255), self.order[0], self.order[1]);
+            coder.context(
+                256 + (prefix & 255),
+                self.order[0],
+                self.order[1],
+                self.order[2],
+                self.rank_log.min(3) * 4 + self.length_log.min(3),
+            );
             let general = &mut self.rank_bits[context * 512 + prefix];
             let expected = value & (1 << shift) != 0;
             let bit = if let Some(model) = self.choice.as_mut().filter(|_| shift == 0) {
@@ -893,7 +1185,13 @@ impl Runs {
         let mag = (context * 4 + self.length_log.min(3)) * width;
         let mut level = 0;
         while level < self.length_cap {
-            coder.context(512 + level, byte, self.order[1]);
+            coder.context(
+                512 + level,
+                byte,
+                self.order[1],
+                self.order[2],
+                self.rank_log.min(3) * 4 + self.length_log.min(3),
+            );
             let general = &mut self.length_magnitude[mag + level];
             let bit = if let Some(model) = self.lengths.get_mut(level) {
                 let state = usize::from(self.previous_length[usize::from(byte)].min(3)) * 4
@@ -918,7 +1216,13 @@ impl Runs {
         }
         let mut result = 1;
         for shift in (0..level).rev() {
-            coder.context(768 + (result & 255), byte, self.order[1]);
+            coder.context(
+                768 + (result & 255),
+                byte,
+                self.order[1],
+                self.order[2],
+                self.rank_log.min(3) * 4 + self.length_log.min(3),
+            );
             let bit = coder.bit(
                 &mut self.length_bits[(context * width + level) * width + shift],
                 value & (1 << shift) != 0,
@@ -1045,6 +1349,53 @@ mod tests {
     use super::{Profile, decode, encode};
 
     #[test]
+    fn calibration_predictions_match_the_rfc_0119_trace() {
+        use super::{Bits, Calibrated};
+
+        struct Trace(u64);
+        impl Bits for Trace {
+            fn bit(&mut self, p: &mut u16, expected: bool) -> bool {
+                self.0 = (self.0 ^ u64::from(*p)).wrapping_mul(0x100000001b3);
+                expected
+            }
+        }
+
+        for (profile, digest) in [
+            (Profile::OddsFixed, 0x70334d2e3af27c2a),
+            (Profile::OddsDirect, 0xd99fa5957172c647),
+            (Profile::OddsSmooth, 0x6bc59afa7d36f95d),
+            (Profile::OddsChain, 0x0204de7d5f9499c1),
+        ] {
+            let layer = Calibrated::new(Trace(0), profile);
+            let mut model = layer.contexts.unwrap().calibration.unwrap();
+            let mut trace = Trace(0xcbf29ce484222325);
+            for i in 0..4096 {
+                let p = [512, 3584, 768, 3328, 2048, 1, 4095, 600][i % 8];
+                let bit = (17 * i + i / 23) % 11 < 4;
+                assert_eq!(model.bit(&mut trace, 1, 65 + i / 13 % 2, p, bit), bit);
+            }
+            assert_eq!(trace.0, digest);
+        }
+    }
+
+    #[test]
+    fn frequency_calibration_starts_neutral_and_halves_both_masses() {
+        let mut row = super::FrequencyRow::default();
+        for p in [1, 2, 1024, 2048, 4095] {
+            assert_eq!(row.predict(p), p);
+        }
+        row.expected = 4194303;
+        row.observed = 32769;
+        row.observe(2, true);
+        assert_eq!((row.expected, row.observed), (2097153, 20480));
+        row.expected = 65537;
+        row.observed = 4194304;
+        row.observe(1, true);
+        assert_eq!((row.expected, row.observed), (32769, 2101248));
+        assert_eq!(row.predict(2048), 4095);
+    }
+
+    #[test]
     fn calibration_chain_decodes_rfc_0113_vector() {
         let sorted = b"FEDDCCCCBBBBBBBBAAAAAAAAAAAAAAAA";
         let payload = [
@@ -1101,6 +1452,18 @@ mod tests {
             (Profile::ContextAdaptive, 0xffc585435ba2881a),
             (Profile::ContextChain, 0xb0411a3100e288a5),
             (Profile::SupportAllAdditive, 0x5b7d87ac6c0d559e),
+            (Profile::ThirdChain, 0xffbb4d7565916c86),
+            (Profile::ThirdFixed, 0x028a5d2400fe9396),
+            (Profile::ThirdSmooth, 0xfa8b085b3011ea3a),
+            (Profile::LocalResidualChain, 0x449fd3dff5b9dec3),
+            (Profile::LocalResidualScalar, 0xf419f1b3f0423362),
+            (Profile::GeometryFixed, 0x7e126b2d1c2ec87d),
+            (Profile::GeometrySmooth, 0xcce20e9558fd42b2),
+            (Profile::GeometryChain, 0xa9d4491ac43ccacd),
+            (Profile::OddsDirect, 0x6603ab5e480c7641),
+            (Profile::OddsFixed, 0x31960b3930a79b6d),
+            (Profile::OddsSmooth, 0x10b624da68909806),
+            (Profile::OddsChain, 0x45aba85baab4f1a5),
             (Profile::SupportAdaptive, 0xb5f2411450093ce2),
             (Profile::SupportChain, 0xc6e0e24b9027261b),
         ] {
@@ -1170,6 +1533,18 @@ mod tests {
             Profile::SupportAllAdditive,
             Profile::SupportAdaptive,
             Profile::SupportChain,
+            Profile::ThirdFixed,
+            Profile::ThirdSmooth,
+            Profile::ThirdChain,
+            Profile::LocalResidualChain,
+            Profile::LocalResidualScalar,
+            Profile::GeometryFixed,
+            Profile::GeometrySmooth,
+            Profile::GeometryChain,
+            Profile::OddsDirect,
+            Profile::OddsFixed,
+            Profile::OddsSmooth,
+            Profile::OddsChain,
         ] {
             let payload = encode(&input, profile, None);
             assert_eq!(decode(&payload, input.len(), profile).unwrap(), input);
