@@ -191,6 +191,7 @@ enum HistorySelector {
     Recent,
     Pooled,
     Rotation(Vec<u8>),
+    Split(Vec<u8>),
     Delayed([u32; 4]),
 }
 
@@ -207,6 +208,7 @@ impl HistoryScore {
     fn select(&mut self, family: usize, site: usize, recent: usize) -> usize {
         match &mut self.selector {
             HistorySelector::Recent => recent,
+            HistorySelector::Split(rows) => (recent & 1) * 2 + usize::from(rows[site]),
             HistorySelector::Pooled => 0,
             HistorySelector::Rotation(rows) => {
                 let w = &mut rows[site];
@@ -229,6 +231,11 @@ impl Bits for HistoryScore {
             recent
         } else {
             self.select(family, group * 256 + front, recent)
+        }
+    }
+    fn observe_site(&mut self, group: usize, front: usize, rare: bool) {
+        if let HistorySelector::Split(rows) = &mut self.selector {
+            rows[group * 256 + front] = u8::from(rare);
         }
     }
     fn weight_history(&mut self, family: usize, group: usize, recent: usize) -> usize {
@@ -258,6 +265,7 @@ pub(super) fn history_run(
     let selector = match mode {
         "recent" => HistorySelector::Recent,
         "pooled" => HistorySelector::Pooled,
+        "split" if !weight_only => HistorySelector::Split(vec![0; 104 * 256]),
         "rotation" => HistorySelector::Rotation(vec![0; if weight_only { 104 } else { 104 * 256 }]),
         "delayed" => HistorySelector::Delayed([0; 4]),
         _ => return Err("unknown history selector".into()),
@@ -335,6 +343,14 @@ mod tests {
             );
             assert_eq!(scorer.fine_history(1, 26, 65, 0), 0);
         }
+        scorer.selector = HistorySelector::Split(vec![0; 104 * 256]);
+        assert_eq!(scorer.fine_history(0, 0, 65, 3), 2);
+        scorer.observe_site(0, 65, true);
+        assert_eq!(scorer.fine_history(0, 0, 66, 0), 0);
+        assert_eq!(scorer.fine_history(1, 26, 65, 0), 0);
+        assert_eq!(scorer.fine_history(0, 0, 65, 0), 1);
+        scorer.observe_site(0, 65, false);
+        assert_eq!(scorer.fine_history(0, 0, 65, 1), 2);
         scorer.selector = HistorySelector::Rotation(vec![0; 104 * 256]);
         for visit in 0..9 {
             assert_eq!(scorer.fine_history(0, 0, 65, 3), visit % 4);
