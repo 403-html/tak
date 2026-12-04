@@ -30,3 +30,9 @@ Initialize empty state. For i from 0 through 4095, use family 1, front byte 65+f
 TCH9 beat TKA5, equal weights, smoothed weights and direct calibration in all six pooled groups. The enwik9 windows used 6,789,182 bytes with TCH9, 6,791,392 with smoothed weights, 6,792,710 with equal weights and 6,793,360 with direct calibration. Each of the 39 inputs restored byte for byte.
 
 [Per-input measurements](../../benchmarks/reports/raw/2026-12-03-calibration-transfer-screen.tsv)
+
+## Decision
+
+Retain TCH9 as the smallest verified full enwik9 profile. Preserve the controls for replication. On Calgary, TCH9 used 834,273 bytes against 836,550 for TKA5. On the two enwik9 windows it used 6,789,182 bytes against 6,802,173 for TKA5.
+
+[Experiment and raw measurements](../../research/experiments/2026-12-03-calibration-transfer.md)

@@ -10,6 +10,6 @@ Require TGH8 to beat TKA5 and TGF8 on Calgary and the enwik9 windows before full
 
 ## Decision
 
-Close this candidate at its size gate. Relative to TKA5, the chain changed the pooled artifact size by +570 bytes on Calgary and +7,091 bytes on the two enwik9 windows. All 39 files restored exactly. Screen timings include byte comparison on decode.
+Close this candidate at its size gate. On Calgary, TGH8 used 837,120 bytes against 836,550 for TKA5. On the two enwik9 windows it used 6,809,264 bytes against 6,802,173 for TKA5.
 
-[Raw paired results](../../benchmarks/reports/raw/2026-12-03-calibration-transfer-screen.tsv)
+[Experiment and raw measurements](../../research/experiments/2026-12-03-calibration-transfer.md)

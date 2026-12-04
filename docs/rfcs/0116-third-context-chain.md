@@ -10,6 +10,6 @@ First compare complete Calgary, enwik9 windows, both Silesia groups and Canterbu
 
 ## Decision
 
-Close this candidate at its size gate. Relative to TKA5, the chain changed the pooled artifact size by -495 bytes on Calgary and +3,612 bytes on the two enwik9 windows. All 39 files restored exactly. Screen timings include byte comparison on decode.
+Close this candidate at its size gate. On Calgary, TTH6 used 836,055 bytes against 836,550 for TKA5. On the two enwik9 windows it used 6,805,785 bytes against 6,802,173 for TKA5.
 
-[Raw paired results](../../benchmarks/reports/raw/2026-12-03-calibration-transfer-screen.tsv)
+[Experiment and raw measurements](../../research/experiments/2026-12-03-calibration-transfer.md)
