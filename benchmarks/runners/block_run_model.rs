@@ -150,6 +150,7 @@ const HALF: u64 = 1 << 31;
 const QUARTER: u64 = HALF / 2;
 
 trait Bits {
+    fn order_inputs(&mut self, _freq: [u16; 3], _support: usize, _family: usize) {}
     fn context(&mut self, _tag: usize, _front: u8, _older: u8, _third: u8, _geometry: usize) {}
     fn bit(&mut self, probability: &mut u16, expected: bool) -> bool;
 }
@@ -430,6 +431,7 @@ impl ContextSwitch {
         let w = &mut self.weights[support * 64 + (tag >> 8) * 16 + (base as usize >> 8)];
         let wb = 65536 - w[0] - w[1];
         let mut mixed = ((wb * base + w[0] * local + w[1] * deep + 32768) / 65536) as u16;
+        raw.order_inputs([base as u16, local as u16, deep as u16], support, tag >> 9);
         let bit = if let Some(model) = &mut self.third {
             let prefix = tag as u64 * 256 + front as u64;
             let key = if model.geometry_counts.is_some() {
@@ -1235,8 +1237,18 @@ impl Runs {
     }
 }
 
-fn encode(input: &[u8], profile: Profile, mut trace: Option<&mut Vec<u8>>) -> Vec<u8> {
+fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
     let mut coder = Calibrated::new(Encoder::new(), profile);
+    encode_runs(input, profile, trace, &mut coder);
+    coder.raw.finish()
+}
+
+fn encode_runs<B: Bits>(
+    input: &[u8],
+    profile: Profile,
+    mut trace: Option<&mut Vec<u8>>,
+    coder: &mut Calibrated<B>,
+) {
     let mut model = Runs::new(profile);
     let mut at = 0;
     let mut previous_runs = 0;
@@ -1267,13 +1279,12 @@ fn encode(input: &[u8], profile: Profile, mut trace: Option<&mut Vec<u8>>) -> Ve
             previous_runs += 1;
         }
         coder.length = false;
-        model.rank(&mut coder, rank + usize::from(at == 0));
+        model.rank(coder, rank + usize::from(at == 0));
         model.symbol(rank);
         coder.length = true;
-        model.length(&mut coder, length, symbol);
+        model.length(coder, length, symbol);
         at += length;
     }
-    coder.raw.finish()
 }
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
@@ -1300,8 +1311,18 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
     Ok(output)
 }
 
+#[cfg(disagreement_probe)]
+#[path = "disagreement_probe.rs"]
+mod disagreement_probe;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    #[cfg(disagreement_probe)]
+    if let [mode, input] = args.as_slice() {
+        if mode == "score-disagreement" || mode == "score-disagreement-32" {
+            return disagreement_probe::run(input, mode == "score-disagreement-32");
+        }
+    }
     if args.len() < 3 || fs::metadata(&args[1])?.len() > 2 * MAX_BLOCK as u64 + 8 {
         return Err("invalid run input extent".into());
     }
