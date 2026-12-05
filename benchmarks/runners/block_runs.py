@@ -8,7 +8,11 @@ import sys
 from tempfile import TemporaryDirectory
 import zlib
 
+REVERSED_PROFILES = (b"RRC1", b"RRS1")
 BLOCK_SIZES = {
+    b"ALC1": 128 << 20, b"ALS1": 128 << 20,
+    b"RRC1": 128 << 20, b"RRS1": 128 << 20,
+    b"RLC1": 128 << 20, b"RLS1": 128 << 20,
     b"TCD9": 128 << 20, b"TCF9": 128 << 20, b"TCS9": 128 << 20, b"TCH9": 128 << 20,
     b"TGF8": 128 << 20, b"TGS8": 128 << 20, b"TGH8": 128 << 20,
     b"TRH7": 128 << 20, b"TRS7": 128 << 20,
@@ -61,6 +65,8 @@ def encode(library, runner, source, artifact, scratch, magic=b"TBR1"):
             length = min(block_size, remaining)
             data = bytearray(read_exact(input_file, length))
             crc = zlib.crc32(data)
+            if magic in REVERSED_PROFILES:
+                data.reverse()
             data_buf = (c.c_uint8 * length).from_buffer(data)
             workspace = (c.c_int32 * length)()
             primary = library.libsais_bwt(data_buf, data_buf, workspace, length, 0, None)
@@ -104,6 +110,8 @@ def decode(library, runner, artifact, restored, scratch, limit):
             if library.libsais_unbwt(data_buf, data_buf, workspace, length, None, primary) != 0:
                 raise ValueError("inverse BWT failed")
             del workspace
+            if magic in REVERSED_PROFILES:
+                data.reverse()
             if zlib.crc32(data) != crc:
                 raise ValueError("TBR checksum mismatch")
             output.write(data)

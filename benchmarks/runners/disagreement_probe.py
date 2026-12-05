@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--bytes', type=int)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--calibration-history', choices=('recent','pooled','rotation','delayed','split'))
+    modes.add_argument('--rank-probe', choices=('successor', 'lookup', 'lookup-streak', 'extend', 'calibrated', 'alphabet'))
     modes.add_argument('--winner-window', type=int, choices=(1, 32), default=1)
     modes.add_argument('--weight-history', choices=('recent','pooled','rotation','delayed'))
     parser.add_argument('--smooth', action='store_true', help='use the smoothed mixture control')
@@ -49,6 +50,8 @@ def main():
         del work, buf, data
         start = time.monotonic()
         mode = 'score-disagreement-32' if args.winner_window == 32 else 'score-disagreement'
+        if args.rank_probe:
+            mode = 'score-rank-' + args.rank_probe
         if args.calibration_history:
             prefix = 'score-history-smooth-' if args.smooth else 'score-history-'
             mode = prefix + args.calibration_history
