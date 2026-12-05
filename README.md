@@ -12,7 +12,7 @@ original files when trying the CLI.
 
 ## enwik9 (1 GB)
 
-![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 188.45 MB between M2 and M3.](docs/enwik9-milestones.svg)
+![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 184.33 MB between M2 and M3.](docs/enwik9-milestones.svg)
 
 <sub><strong>M1</strong> Smaller than gzip archives · <strong>M2</strong> Smaller than xz archives · <strong>M3</strong> Cut storage costs further · <strong>M4</strong> Approach specialist compressor sizes · <strong>M5</strong> Challenge the smallest archives</sub>
 
@@ -42,7 +42,7 @@ Unmeasured profiles appear last.
 | M2c · lrzip + ZPAQ | 730,326 | 169,690,184 |
 | M2b · bzip3 | 802,791 | 169,990,721 |
 | M2a · 7-Zip PPMd | 782,131 | 178,828,757 |
-| **TAK** | **821,146** | **188,450,414** |
+| **TAK** | **809,309** | **184,331,563** |
 | xz -9e -T1 with 512 MiB dictionary | — | 199,435,536 |
 | xz -9 -T1 | 885,716 | 213,370,900 |
 | Zstandard -19 | 921,073 | 235,328,939 |
@@ -52,17 +52,17 @@ Unmeasured profiles appear last.
 
 M2a–M2g and M3a require smaller verified artifacts on **both** Calgary and enwik9. Unmeasured cells await a higher-memory run. [Checkpoint profiles, availability, RAM and timings](benchmarks/reports/2026-12-03-general-purpose-checkpoints.md)
 
-- **Calgary.** TAK uses 64,570 fewer bytes than single-threaded xz -9.
+- **Calgary.** TAK uses 76,407 fewer bytes than single-threaded xz -9.
   The selection uses the smallest complete verified artifact per file.
-  Selected encodes ran at 0.537 MB/s with 126,328 KiB peak RSS.
-  Recorded decode times give 0.714 MB/s with 48,672 KiB peak RSS.
-  [Calgary report](research/experiments/2026-12-03-calibration-transfer.md)
-- **enwik9.** TAK uses 46,878,525 fewer bytes than Zstandard -19.
-  It is 24,920,486 bytes below `xz -9 -T1`, 10,985,122 bytes below tuned xz,
-  and 8,549,586 bytes below M2. Encode ran at 1.265 MB/s with
-  713,156 KiB peak RSS. Decode with byte comparison ran
-  at 1.976 MB/s with 693,620 KiB peak RSS.
-  [enwik9 report](research/experiments/2026-12-03-calibration-transfer.md) · [xz reference runs](research/experiments/2026-12-01-enwik9-xz-references.md)
+  Selected encodes ran at 0.260 MB/s with 126,328 KiB peak RSS.
+  Recorded decode times give 0.317 MB/s with 48,672 KiB peak RSS.
+  [Calgary report](research/experiments/2026-12-05-local-alphabet.md)
+- **enwik9.** TAK uses 50,997,376 fewer bytes than Zstandard -19.
+  It is 29,039,337 bytes below `xz -9 -T1`, 15,103,973 bytes below tuned xz,
+  and 12,668,437 bytes below M2. Encode ran at 2.468 MB/s with
+  712,164 KiB peak RSS. Decode with byte comparison ran
+  at 3.164 MB/s with 693,052 KiB peak RSS.
+  [enwik9 report](research/experiments/2026-12-05-local-alphabet.md) · [xz reference runs](research/experiments/2026-12-01-enwik9-xz-references.md)
 
 ## Research and development
 

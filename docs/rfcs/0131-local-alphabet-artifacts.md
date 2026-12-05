@@ -21,3 +21,9 @@ Initialize MTF in byte order. At run i=0..511 choose symbol (floor(i/9)+11(i mod
 ## Frozen workload transfer
 
 After the physical screen, freeze both encoders and run the four factorial cells on the Debian PROJ SQLite database, the ISO 3166-2 JSON file and the SNAP ca-CondMat collaboration graph. Report every result, including regressions. Use this panel to assess transfer to structured data. It does not tune or select a model.
+
+## Decision
+
+Retain ALC1 as the best verified enwik9 research profile at 184,331,563 bytes. Both local-alphabet profiles remain available for independent comparison. No stable stream ID is assigned.
+
+[Complete artifacts and measurements](../../research/experiments/2026-12-05-local-alphabet.md)

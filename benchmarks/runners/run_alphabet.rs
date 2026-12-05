@@ -3,6 +3,16 @@ use super::{Bits, adapt};
 
 const Q: u64 = 65536;
 
+const RECIPROCAL: [u64; 65] = {
+    let mut table = [0; 65];
+    let mut n = 1;
+    while n <= 64 {
+        table[n] = (1_u64 << 32).div_ceil(n as u64);
+        n += 1;
+    }
+    table
+};
+
 pub(super) struct RunAlphabet {
     ring: [u8; 64],
     counts: [u8; 256],
@@ -104,7 +114,8 @@ impl<B: Bits> Bits for AlphabetBits<'_, B> {
         let v = a.responsibility;
         let d = Q * n;
         let m = (Q - v) * u64::from(*p) * n + 4096 * v * z;
-        let mut mixed = ((m + d / 2) / d).clamp(1, 4095) as u16;
+        let x = (m + d / 2) >> 16;
+        let mut mixed = ((x * RECIPROCAL[n as usize]) >> 32).clamp(1, 4095) as u16;
         let bit = self.raw.bit(&mut mixed, expected);
         let (h, c) = if bit {
             a.low = mid;

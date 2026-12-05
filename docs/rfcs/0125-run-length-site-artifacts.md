@@ -7,3 +7,9 @@ Use TCH9 framing with distinct research magic RLC1 for the chain and RLS1 for th
 ## Prospective artifact gate
 
 Compare complete files on Calgary (all 18), three 16 MiB enwik9 windows at 100, 500 and 900 million bytes, and a frozen Debian panel (/usr/bin/cut, Paper/struc.pgm, DejaVuSansCondensed-Oblique.ttf). Compare panel totals against both controls. Permit at most one byte of growth against TCH9 on any fresh file. Require exact restoration, decoder peak below 1 GiB and positive pooled savings in every panel. Stop rollout if any gate fails. On success verify full enwik9 and recompute Calgary per-file selection. Retain the single-pass timing and both operation peaks. This is a feasibility screen.
+
+## Decision
+
+The complete-file gate passed. Retain the run-length site context for the local-alphabet experiment.
+
+[Complete artifacts and measurements](../../research/experiments/2026-12-05-local-alphabet.md)
