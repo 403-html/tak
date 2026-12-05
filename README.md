@@ -31,8 +31,7 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 Sizes include stream headers and required metadata. Calgary totals 18
 independently compressed files. enwik9 is one 1 GB file. Both TAK results
-restored every byte exactly. Rows are ordered by enwik9 size, smallest first.
-Unmeasured profiles appear last.
+restored every byte exactly. Measured compressors are ordered by enwik9 size, smallest first.
 
 | Compressor | Calgary bytes | enwik9 bytes |
 |---|---:|---:|
@@ -49,6 +48,7 @@ Unmeasured profiles appear last.
 | gzip -9 | 1,059,335 | 322,591,988 |
 | M2g · ZPAQ custom max6 | Unmeasured | Unmeasured |
 | M3a · PAQ8PX | Unmeasured | Unmeasured |
+| Raw input (uncompressed) | 3,251,493 | 1,000,000,000 |
 
 M2a–M2g and M3a require smaller verified artifacts on **both** Calgary and enwik9. Unmeasured cells await a higher-memory run. [Checkpoint profiles, availability, RAM and timings](benchmarks/reports/2026-12-03-general-purpose-checkpoints.md)
 
