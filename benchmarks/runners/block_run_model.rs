@@ -40,6 +40,10 @@ enum Profile {
     OddsDirect,
     OddsSmooth,
     OddsChain,
+    AlphabetChain,
+    AlphabetSmooth,
+    RunSiteChain,
+    RunSiteSmooth,
 }
 
 impl Profile {
@@ -50,6 +54,10 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "ALC1" => Ok(Self::AlphabetChain),
+            "ALS1" => Ok(Self::AlphabetSmooth),
+            "RLC1" | "RRC1" => Ok(Self::RunSiteChain),
+            "RLS1" | "RRS1" => Ok(Self::RunSiteSmooth),
             "TCH9" => Ok(Self::OddsChain),
             "TGF8" => Ok(Self::GeometryFixed),
             "TGS8" => Ok(Self::GeometrySmooth),
@@ -94,6 +102,10 @@ impl Profile {
             | Self::OddsDirect
             | Self::OddsFixed
             | Self::OddsSmooth
+            | Self::AlphabetChain
+            | Self::AlphabetSmooth
+            | Self::RunSiteChain
+            | Self::RunSiteSmooth
             | Self::OddsChain
             | Self::LocalResidualScalar => Self::SupportAdaptive,
             other => other,
@@ -133,6 +145,10 @@ impl Profile {
                 | Self::OddsDirect
                 | Self::OddsFixed
                 | Self::OddsSmooth
+                | Self::AlphabetChain
+                | Self::AlphabetSmooth
+                | Self::RunSiteChain
+                | Self::RunSiteSmooth
                 | Self::OddsChain
         ) {
             MAX_BLOCK
@@ -150,6 +166,10 @@ const HALF: u64 = 1 << 31;
 const QUARTER: u64 = HALF / 2;
 
 trait Bits {
+    #[cfg(disagreement_probe)]
+    fn begin_rank(&mut self, _front: u8, _older: u8, _first: bool) {}
+    #[cfg(disagreement_probe)]
+    fn end_rank(&mut self, _symbol: u8) {}
     fn fine_history(
         &mut self,
         _family: usize,
@@ -230,7 +250,11 @@ fn mixture_bit<B: Bits>(
         let posterior = 128 + 65280 * mass / ((65536 - *w) * likelihood(base) + mass);
         *w = if matches!(
             profile,
-            Profile::ThirdSmooth | Profile::GeometrySmooth | Profile::OddsSmooth
+            Profile::ThirdSmooth
+                | Profile::GeometrySmooth
+                | Profile::OddsSmooth
+                | Profile::AlphabetSmooth
+                | Profile::RunSiteSmooth
         ) {
             (31 * *w + posterior + 16) / 32
         } else {
@@ -303,6 +327,7 @@ impl FrequencyRow {
 }
 
 struct FrequencyCalibration {
+    run_sites: Option<Vec<u8>>,
     coarse: [FrequencyRow; 104],
     fine: Vec<FrequencyRow>,
     weights: [u64; 416],
@@ -325,7 +350,16 @@ impl FrequencyCalibration {
         let group = family * 26 + bin;
         let lane = group * 4 + raw.weight_history(family, group, self.history[family]);
         let coarse = &mut self.coarse[group];
-        let slot = raw.fine_history(family, group, front, self.history[family]);
+        let site = self
+            .run_sites
+            .as_mut()
+            .filter(|_| family == 2)
+            .map(|rows| &mut rows[bin * 256 + front]);
+        let slot = if let Some(last) = site.as_deref() {
+            2 * (self.history[family] & 1) + usize::from(*last)
+        } else {
+            raw.fine_history(family, group, front, self.history[family])
+        };
         let fine = &mut self.fine[(group * 4 + slot) * 256 + front];
         let local = coarse.predict(u);
         let adjusted = fine.predict(local);
@@ -338,6 +372,9 @@ impl FrequencyCalibration {
             mixture_bit(self.profile, raw, w, u64::from(p), q, expected)
         };
         let rare = bit == (p > 2048);
+        if let Some(last) = site {
+            *last = u8::from(rare);
+        }
         raw.observe_site(group, front, rare);
         coarse.observe(u as u32, rare);
         fine.observe(local as u32, rare);
@@ -362,9 +399,24 @@ impl ContextSwitch {
         Self {
             calibration: matches!(
                 profile,
-                Profile::OddsDirect | Profile::OddsFixed | Profile::OddsChain | Profile::OddsSmooth
+                Profile::OddsDirect
+                    | Profile::OddsFixed
+                    | Profile::OddsChain
+                    | Profile::OddsSmooth
+                    | Profile::AlphabetChain
+                    | Profile::RunSiteChain
+                    | Profile::AlphabetSmooth
+                    | Profile::RunSiteSmooth
             )
             .then(|| FrequencyCalibration {
+                run_sites: matches!(
+                    profile,
+                    Profile::AlphabetChain
+                        | Profile::RunSiteChain
+                        | Profile::AlphabetSmooth
+                        | Profile::RunSiteSmooth
+                )
+                .then(|| vec![0; 26 * 256]),
                 coarse: [FrequencyRow::default(); 104],
                 fine: vec![FrequencyRow::default(); 416 * 256],
                 weights: [32768; 416],
@@ -488,7 +540,10 @@ impl ContextSwitch {
     }
 }
 
+mod run_alphabet;
+
 struct Calibrated<B> {
+    alphabet: Option<Box<run_alphabet::RunAlphabet>>,
     contexts: Option<ContextSwitch>,
     raw: B,
     lanes: Option<Box<[Lane; 64]>>,
@@ -513,6 +568,8 @@ impl<B: Bits> Calibrated<B> {
             )
         });
         Self {
+            alphabet: matches!(profile, Profile::AlphabetChain | Profile::AlphabetSmooth)
+                .then(|| Box::new(run_alphabet::RunAlphabet::new())),
             contexts: matches!(
                 profile.inner_profile(),
                 Profile::ContextIndependent
@@ -545,6 +602,16 @@ impl<B: Bits> Bits for Calibrated<B> {
     }
     fn bit(&mut self, general: &mut u16, expected: bool) -> bool {
         if let Some(model) = &mut self.contexts {
+            if let Some(alphabet) = self.alphabet.as_mut().filter(|a| a.active()) {
+                return model.bit(
+                    &mut run_alphabet::AlphabetBits {
+                        model: alphabet,
+                        raw: &mut self.raw,
+                    },
+                    general,
+                    expected,
+                );
+            }
             return model.bit(&mut self.raw, general, expected);
         }
         let Some(lanes) = &mut self.lanes else {
@@ -1293,9 +1360,21 @@ fn encode_runs<B: Bits>(
             }
             previous_runs += 1;
         }
+        if let Some(a) = &mut coder.alphabet {
+            a.begin(&model.order);
+        }
         coder.length = false;
+        #[cfg(disagreement_probe)]
+        coder
+            .raw
+            .begin_rank(model.order[0], model.order[1], at == 0);
         model.rank(coder, rank + usize::from(at == 0));
+        #[cfg(disagreement_probe)]
+        coder.raw.end_rank(symbol);
         model.symbol(rank);
+        if let Some(a) = &mut coder.alphabet {
+            a.end(symbol);
+        }
         coder.length = true;
         model.length(coder, length, symbol);
         at += length;
@@ -1307,12 +1386,18 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
     let mut model = Runs::new(profile);
     let mut output = Vec::with_capacity(size);
     while output.len() != size {
+        if let Some(a) = &mut coder.alphabet {
+            a.begin(&model.order);
+        }
         coder.length = false;
         let rank = model.rank(&mut coder, 1) - usize::from(output.is_empty());
         if rank >= 256 {
             return Err("invalid run rank");
         }
         let symbol = model.symbol(rank);
+        if let Some(a) = &mut coder.alphabet {
+            a.end(symbol);
+        }
         coder.length = true;
         let length = model.length(&mut coder, 1, symbol);
         if length > size - output.len() {
@@ -1330,10 +1415,16 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
 #[path = "disagreement_probe.rs"]
 mod disagreement_probe;
 
+#[cfg(disagreement_probe)]
+mod rank_probe;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     #[cfg(disagreement_probe)]
     if let [mode, input] = args.as_slice() {
+        if let Some(method) = mode.strip_prefix("score-rank-") {
+            return rank_probe::run(input, method);
+        }
         if let Some(selector) = mode.strip_prefix("score-history-smooth-") {
             return disagreement_probe::history_run(input, selector, false, true);
         }
@@ -1514,6 +1605,10 @@ mod tests {
             (Profile::OddsFixed, 0x31960b3930a79b6d),
             (Profile::OddsSmooth, 0x10b624da68909806),
             (Profile::OddsChain, 0x45aba85baab4f1a5),
+            (Profile::RunSiteChain, 0x9f9a7afc6df2ce54),
+            (Profile::RunSiteSmooth, 0xab3c664484faaab0),
+            (Profile::AlphabetChain, 0x6c4087aed738f225),
+            (Profile::AlphabetSmooth, 0xe558b66a1d9cdd95),
             (Profile::SupportAdaptive, 0xb5f2411450093ce2),
             (Profile::SupportChain, 0xc6e0e24b9027261b),
         ] {
@@ -1595,6 +1690,10 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::AlphabetChain,
+            Profile::AlphabetSmooth,
+            Profile::RunSiteChain,
+            Profile::RunSiteSmooth,
         ] {
             let payload = encode(&input, profile, None);
             assert_eq!(decode(&payload, input.len(), profile).unwrap(), input);
