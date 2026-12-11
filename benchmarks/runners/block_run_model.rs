@@ -40,6 +40,8 @@ enum Profile {
     OddsDirect,
     OddsSmooth,
     OddsChain,
+    TrustChain,
+    TrustSmooth,
     TimescaleChain,
     TimescaleSmooth,
     AlphabetChain,
@@ -56,6 +58,8 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "ATC1" => Ok(Self::TrustChain),
+            "ATS1" => Ok(Self::TrustSmooth),
             "MSC1" => Ok(Self::TimescaleChain),
             "MSS1" => Ok(Self::TimescaleSmooth),
             "ALC1" => Ok(Self::AlphabetChain),
@@ -107,6 +111,8 @@ impl Profile {
             | Self::OddsFixed
             | Self::OddsSmooth
             | Self::TimescaleChain
+            | Self::TrustChain
+            | Self::TrustSmooth
             | Self::TimescaleSmooth
             | Self::AlphabetChain
             | Self::AlphabetSmooth
@@ -152,6 +158,8 @@ impl Profile {
                 | Self::OddsFixed
                 | Self::OddsSmooth
                 | Self::TimescaleChain
+                | Self::TrustChain
+                | Self::TrustSmooth
                 | Self::TimescaleSmooth
                 | Self::AlphabetChain
                 | Self::AlphabetSmooth
@@ -412,6 +420,8 @@ impl ContextSwitch {
                     | Profile::OddsChain
                     | Profile::OddsSmooth
                     | Profile::TimescaleChain
+                    | Profile::TrustChain
+                    | Profile::TrustSmooth
                     | Profile::TimescaleSmooth
                     | Profile::AlphabetChain
                     | Profile::RunSiteChain
@@ -422,6 +432,8 @@ impl ContextSwitch {
                 run_sites: matches!(
                     profile,
                     Profile::TimescaleChain
+                        | Profile::TrustChain
+                        | Profile::TrustSmooth
                         | Profile::TimescaleSmooth
                         | Profile::AlphabetChain
                         | Profile::RunSiteChain
@@ -582,14 +594,14 @@ impl<B: Bits> Calibrated<B> {
             )
         });
         Self {
-            scales: matches!(profile, Profile::TimescaleChain | Profile::TimescaleSmooth).then(
-                || {
-                    Box::new(run_timescales::Timescales::new(matches!(
-                        profile,
-                        Profile::TimescaleSmooth
-                    )))
-                },
-            ),
+            scales: matches!(
+                profile,
+                Profile::TimescaleChain
+                    | Profile::TrustChain
+                    | Profile::TrustSmooth
+                    | Profile::TimescaleSmooth
+            )
+            .then(|| Box::new(run_timescales::Timescales::new(profile))),
             alphabet: matches!(profile, Profile::AlphabetChain | Profile::AlphabetSmooth)
                 .then(|| Box::new(run_alphabet::RunAlphabet::new())),
             contexts: matches!(
@@ -1734,6 +1746,8 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::TrustChain,
+            Profile::TrustSmooth,
             Profile::TimescaleChain,
             Profile::TimescaleSmooth,
             Profile::AlphabetChain,

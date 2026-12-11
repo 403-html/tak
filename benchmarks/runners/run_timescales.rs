@@ -1,5 +1,5 @@
 //! RFC 0135 rank prediction from two causal local alphabets.
-use super::{Bits, adapt};
+use super::{Bits, Profile, adapt};
 
 const Q: u64 = 65536;
 
@@ -57,6 +57,8 @@ pub(super) struct Timescales {
     front: usize,
     pub(super) active: bool,
     smooth: bool,
+    hot: Option<Box<[u64; 256]>>,
+    smooth_hot: bool,
     mass: [u64; 2],
     lo: usize,
     hi: usize,
@@ -64,13 +66,16 @@ pub(super) struct Timescales {
 }
 
 impl Timescales {
-    pub(super) fn new(smooth: bool) -> Self {
+    pub(super) fn new(profile: Profile) -> Self {
         Self {
             short: Counts::new(),
             long: Counts::new(),
             weights: [Q / 2; 256],
             front: 0,
-            smooth,
+            smooth: matches!(profile, Profile::TimescaleSmooth),
+            hot: matches!(profile, Profile::TrustChain | Profile::TrustSmooth)
+                .then(|| Box::new([Q / 2; 256])),
+            smooth_hot: matches!(profile, Profile::TrustSmooth),
             active: false,
             mass: [0; 2],
             lo: 1,
@@ -85,7 +90,11 @@ impl Timescales {
         }
         self.front = usize::from(order[0]);
         let w = self.weights[self.front];
-        self.mass = [3 * (Q - w) / 8, 3 * w / 8];
+        let rate = self
+            .hot
+            .as_ref()
+            .map_or(3 * Q / 8, |h| 3 * h[self.front] / 4);
+        self.mass = [rate * (Q - w) / Q, rate * w / Q];
         self.lo = 1;
         self.hi = 256;
         self.magnitude = true;
@@ -96,6 +105,17 @@ impl Timescales {
         if self.active {
             let w = &mut self.weights[self.front];
             let base = Q - self.mass[0] - self.mass[1];
+            if let Some(hot) = &mut self.hot {
+                let h = &mut hot[self.front];
+                let base_hot = Q * *h / (4 * Q - 3 * *h);
+                let posterior = Q - base + base * base_hot / Q;
+                let next = 128 + 65280 * posterior / Q;
+                *h = if self.smooth_hot {
+                    (31 * *h + next + 16) / 32
+                } else {
+                    next
+                };
+            }
             let posterior = self.mass[1] + base * *w / Q;
             let next = 128 + 65280 * posterior / Q;
             *w = if self.smooth {
@@ -159,9 +179,14 @@ mod tests {
                 expected
             }
         }
-        for (smooth, digest) in [(false, 0xc2ad20c06a8a92cb), (true, 0xdaafb2973f43842f)] {
+        for (profile, digest) in [
+            (Profile::TimescaleChain, 0xc2ad20c06a8a92cb),
+            (Profile::TimescaleSmooth, 0xdaafb2973f43842f),
+            (Profile::TrustChain, 0xf130bf9ab70cbe9e),
+            (Profile::TrustSmooth, 0x18fd447a9b0c6469),
+        ] {
             let mut trace = Trace(0xcbf29ce484222325);
-            let mut a = Timescales::new(smooth);
+            let mut a = Timescales::new(profile);
             let mut order = std::array::from_fn(|i| i as u8);
             for i in 0..512 {
                 let mut symbol = ((i / 9 + i % 5 * 11) % 37) as u8;
