@@ -40,6 +40,8 @@ enum Profile {
     OddsDirect,
     OddsSmooth,
     OddsChain,
+    JointTable,
+    JointProduct,
     LengthCache,
     TrustDiscount,
     TrustChain,
@@ -60,6 +62,8 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "JAC1" => Ok(Self::JointTable),
+            "JAP1" => Ok(Self::JointProduct),
             "ELS1" => Ok(Self::LengthCache),
             "ATD1" => Ok(Self::TrustDiscount),
             "ATC1" => Ok(Self::TrustChain),
@@ -115,6 +119,8 @@ impl Profile {
             | Self::OddsFixed
             | Self::OddsSmooth
             | Self::TimescaleChain
+            | Self::JointTable
+            | Self::JointProduct
             | Self::LengthCache
             | Self::TrustDiscount
             | Self::TrustChain
@@ -164,6 +170,8 @@ impl Profile {
                 | Self::OddsFixed
                 | Self::OddsSmooth
                 | Self::TimescaleChain
+                | Self::JointTable
+                | Self::JointProduct
                 | Self::LengthCache
                 | Self::TrustDiscount
                 | Self::TrustChain
@@ -430,6 +438,8 @@ impl ContextSwitch {
                     | Profile::OddsChain
                     | Profile::OddsSmooth
                     | Profile::TimescaleChain
+                    | Profile::JointTable
+                    | Profile::JointProduct
                     | Profile::LengthCache
                     | Profile::TrustDiscount
                     | Profile::TrustChain
@@ -444,6 +454,8 @@ impl ContextSwitch {
                 run_sites: matches!(
                     profile,
                     Profile::TimescaleChain
+                        | Profile::JointTable
+                        | Profile::JointProduct
                         | Profile::LengthCache
                         | Profile::TrustDiscount
                         | Profile::TrustChain
@@ -610,11 +622,16 @@ impl<B: Bits> Calibrated<B> {
             )
         });
         Self {
-            cache: matches!(profile, Profile::LengthCache)
-                .then(|| Box::new(run_length_cache::LengthCache::new())),
+            cache: matches!(
+                profile,
+                Profile::JointTable | Profile::JointProduct | Profile::LengthCache
+            )
+            .then(|| Box::new(run_length_cache::LengthCache::new())),
             scales: matches!(
                 profile,
                 Profile::TimescaleChain
+                    | Profile::JointTable
+                    | Profile::JointProduct
                     | Profile::LengthCache
                     | Profile::TrustDiscount
                     | Profile::TrustChain
@@ -1790,6 +1807,8 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::JointTable,
+            Profile::JointProduct,
             Profile::LengthCache,
             Profile::TrustDiscount,
             Profile::TrustChain,

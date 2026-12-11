@@ -50,9 +50,64 @@ impl<const N: usize> Counts<N> {
     }
 }
 
+// Each row stores cold-short, cold-long, hot-short and hot-long mass.
+struct Joint {
+    lanes: [[u64; 4]; 256],
+    base: [u64; 4],
+    project: bool,
+}
+
+impl Joint {
+    fn begin(&mut self, front: usize, n: u64, d: u64) -> [u64; 2] {
+        self.base = self.lanes[front];
+        let short = 3 * self.base[2] * n / (4 * (n + d));
+        let long = 3 * self.base[3] / 4;
+        self.base[2] -= short;
+        self.base[3] -= long;
+        [short, long]
+    }
+
+    fn end(&mut self, front: usize, local: [u64; 2]) {
+        let lane = &mut self.lanes[front];
+        let old_hot = lane[2] + lane[3];
+        let prior: u64 = self.base.iter().sum();
+        let rest = Q - local[0] - local[1];
+        // Differences of cumulative shares sum to rest, even at the endpoints.
+        let mut sum = 0;
+        let mut assigned = 0;
+        for (cell, prior_cell) in lane.iter_mut().zip(self.base) {
+            sum += prior_cell;
+            let cumulative = rest * sum / prior;
+            *cell = cumulative - assigned;
+            assigned = cumulative;
+        }
+        lane[2] += local[0];
+        lane[3] += local[1];
+        for (a, b) in [(0, 1), (2, 3), (0, 2), (1, 3)] {
+            let sum = lane[a] + lane[b];
+            lane[a] = (511 * lane[a] + lane[b] + 256) / 512;
+            lane[b] = sum - lane[a];
+        }
+        let hot = lane[2] + lane[3];
+        let long = lane[1] + lane[3];
+        let target = (31 * old_hot + hot + 16) / 32;
+        let both = if self.project {
+            (target * long + Q / 2) / Q
+        } else if target > hot {
+            lane[3] + ((target - hot) * lane[1] + (Q - hot) / 2) / (Q - hot)
+        } else if target < hot {
+            lane[3] - ((hot - target) * lane[3] + hot / 2) / hot
+        } else {
+            lane[3]
+        };
+        *lane = [Q - target - (long - both), long - both, target - both, both];
+    }
+}
+
 pub(super) struct Timescales {
     short: Counts<16>,
     long: Counts<256>,
+    joint: Option<Box<Joint>>,
     weights: [u64; 256],
     front: usize,
     pub(super) active: bool,
@@ -72,6 +127,13 @@ impl Timescales {
         Self {
             short: Counts::new(),
             long: Counts::new(),
+            joint: matches!(profile, Profile::JointTable | Profile::JointProduct).then(|| {
+                Box::new(Joint {
+                    lanes: [[Q / 4; 4]; 256],
+                    base: [0; 4],
+                    project: matches!(profile, Profile::JointProduct),
+                })
+            }),
             weights: [Q / 2; 256],
             front: 0,
             smooth: matches!(profile, Profile::TimescaleSmooth),
@@ -108,7 +170,14 @@ impl Timescales {
             .as_ref()
             .map_or(3 * Q / 8, |h| 3 * h[self.front] / 4);
         self.mass = [rate * (Q - w) / Q, rate * w / Q];
-        if self.discount {
+        if let Some(joint) = &mut self.joint {
+            let count = self.short.counts[self.front];
+            self.mass = joint.begin(
+                self.front,
+                self.short.cursor.min(16) as u64 - u64::from(count),
+                self.short.distinct as u64 - u64::from(count != 0),
+            );
+        } else if self.discount {
             let count = self.short.counts[self.front];
             let n = self.short.cursor.min(16) as u64 - u64::from(count);
             let d = self.short.distinct as u64 - u64::from(count != 0);
@@ -123,7 +192,9 @@ impl Timescales {
         self.long.begin(order);
     }
     pub(super) fn end(&mut self, symbol: u8) {
-        if self.active {
+        if let Some(joint) = self.joint.as_mut().filter(|_| self.active) {
+            joint.end(self.front, self.mass);
+        } else if self.active {
             let w = &mut self.weights[self.front];
             let base = Q - self.mass[0] - self.mass[1];
             let base = if self.discount {
