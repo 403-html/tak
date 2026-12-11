@@ -242,6 +242,7 @@ struct Timescales {
     trust_loss: [f64; 2],
     simplex: Option<Box<Simplex>>,
     persistence: Option<Box<Persistence>>,
+    joint: Option<Box<Joint>>,
     discount_short: bool,
     discount_long: bool,
     events: u64,
@@ -267,6 +268,54 @@ struct Persistence {
     simplex: [Simplex; 2],
     loss: f64,
     repeated: bool,
+}
+
+struct Joint {
+    lanes: [[[f64; 4]; 2]; 256],
+    loss: [f64; 2],
+    dependent: u64,
+}
+
+impl Joint {
+    fn observe(&mut self, front: usize, short: f64, long: f64) {
+        let emission = [1.0, 1.0, 0.25 + 0.75 * short, 0.25 + 0.75 * long];
+        for (i, lane) in self.lanes[front].iter_mut().enumerate() {
+            let old_hot = lane[2] + lane[3];
+            let evidence: f64 = lane.iter().zip(emission).map(|(p, e)| p * e).sum();
+            self.loss[i] -= evidence.log2();
+            for (p, e) in lane.iter_mut().zip(emission) {
+                *p *= e / evidence;
+            }
+            if i == 0 && (lane[0] * lane[3] - lane[1] * lane[2]).abs() > 0.000001 {
+                self.dependent += 1;
+            }
+            for axis in [1, 2] {
+                let prior = *lane;
+                for (j, p) in lane.iter_mut().enumerate() {
+                    *p = (511.0 * prior[j] + prior[j ^ axis]) / 512.0;
+                }
+            }
+            let hot = lane[2] + lane[3];
+            let long = lane[1] + lane[3];
+            let target = (31.0 * old_hot + hot) / 32.0;
+            if i == 0 {
+                *lane = [
+                    (1.0 - target) * (1.0 - long),
+                    (1.0 - target) * long,
+                    target * (1.0 - long),
+                    target * long,
+                ];
+            } else {
+                let donor = if hot > target { 2 } else { 0 };
+                let fraction = (hot - target).abs() / if donor == 2 { hot } else { 1.0 - hot };
+                for column in 0..2 {
+                    let change = lane[donor + column] * fraction;
+                    lane[donor + column] -= change;
+                    lane[(2 - donor) + column] += change;
+                }
+            }
+        }
+    }
 }
 
 const PRIOR: [f64; 3] = [0.625, 0.1875, 0.1875];
@@ -322,6 +371,9 @@ impl Bits for Timescales {
             } else {
                 l
             };
+            if let Some(model) = &mut self.joint {
+                model.observe(front, s, l);
+            }
             if let Some(model) = &mut self.simplex {
                 model.observe(front, [1.0, s, l]);
             }
@@ -462,7 +514,7 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
     }
     if matches!(
         mode,
-        "timescales" | "trust" | "simplex" | "persistence" | "escape" | "short-escape"
+        "timescales" | "trust" | "simplex" | "persistence" | "escape" | "short-escape" | "joint"
     ) {
         let score = Timescales {
             short: Window::new(),
@@ -485,7 +537,14 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     repeated: false,
                 })
             }),
-            discount_short: matches!(mode, "escape" | "short-escape"),
+            joint: (mode == "joint").then(|| {
+                Box::new(Joint {
+                    lanes: [[[0.25; 4]; 2]; 256],
+                    loss: [0.0; 2],
+                    dependent: 0,
+                })
+            }),
+            discount_short: matches!(mode, "escape" | "short-escape" | "joint"),
             discount_long: mode == "escape",
             simplex: matches!(mode, "simplex" | "escape" | "short-escape").then(|| {
                 Box::new(Simplex {
@@ -506,6 +565,12 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             for bits in coder.raw.trust_loss {
                 print!("\t{bits:.9}");
             }
+        }
+        if let Some(model) = coder.raw.joint {
+            print!(
+                "\t{:.9}\t{:.9}\t{}",
+                model.loss[0], model.loss[1], model.dependent
+            );
         }
         if let Some(model) = coder.raw.persistence {
             print!(

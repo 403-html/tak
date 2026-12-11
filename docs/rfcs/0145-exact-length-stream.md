@@ -7,3 +7,7 @@ For each bit, retain samples matching its already decoded prefix. Let t be their
 Require exact bytes and smaller pooled complete streams than ATD1 on all six RFC 0143 panels before full enwik9. Keep failed cells. The cross-panel check also tests whether the separate length improvement survives integration with discounted ranks.
 
 Independent conformance trace. Start with empty caches and use magnitude cap six. For i=0 through 511 use symbol i modulo 3 and length 1+(((i modulo 13) squared+11 floor(i/31)) modulo 127). For zero-based bit index j within that length, set p=1+((137i+503j) modulo 4095). Enumerating the full length paths of the 16 earlier observations gives 5,375 frequencies. Their RFC 0135 FNV-1a digest is bef7c41de1a34676.
+
+## Decision
+
+Retain ELS1 as an experimental profile. It beat ATD1 on all six pooled screens and saved a further 65,012 bytes on full enwik9. [Complete measurements](../../research/experiments/2026-12-11-alphabet-trust.md)

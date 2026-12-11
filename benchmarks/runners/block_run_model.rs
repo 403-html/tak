@@ -1671,9 +1671,6 @@ mod tests {
         let mut p = 1024;
         coder.bit(&mut p, false);
         assert_eq!(coder.raw.0, 1024);
-        if let Some(cache) = &mut coder.cache {
-            cache.begin(symbol, model.length_cap);
-        }
         coder.length = true;
         let mut p = 2048;
         coder.bit(&mut p, false);

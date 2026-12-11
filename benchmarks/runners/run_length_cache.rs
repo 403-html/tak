@@ -144,7 +144,7 @@ mod tests {
             let level = length.ilog2();
             let path = std::iter::repeat_n(true, level as usize)
                 .chain((level < 6).then_some(false))
-                .chain((0..level).rev().map(|j| length >> j & 1 != 0));
+                .chain((0..level).rev().map(|j| (length >> j) & 1 != 0));
             for (j, bit) in path.enumerate() {
                 let mut p = (1 + (137 * i + 503 * j) % 4095) as u16;
                 LengthBits {

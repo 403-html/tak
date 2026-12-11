@@ -5,3 +5,7 @@ ATD1 uses the RFC 0139 ATS1 decoder with this change. At the start of an active 
 Freeze the complete-stream gate against ATS1 on Calgary, the enwik9 windows, both RFC 0140 transfer panels and the third transfer panel reserved in RFC 0141. Run full enwik9 if the new profile wins every pooled panel. Require exact restoration below the existing process limit. Log failures without tuning the formula. This research stream uses the same framing and decoder block size.
 
 The RFC 0135 independent trace yields hexadecimal 3e4262acb5b7b702 for ATD1.
+
+## Decision
+
+ATD1 passed all six panel comparisons and produced 182,570,705 bytes on full enwik9. [Complete artifact comparisons](../../research/experiments/2026-12-11-alphabet-trust.md)
