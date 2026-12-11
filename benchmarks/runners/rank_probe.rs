@@ -225,7 +225,33 @@ struct Timescales {
     excess: [f64; 5],
     trust: [[[f64; 2]; 2]; 256],
     trust_loss: [f64; 2],
+    simplex: Option<Box<Simplex>>,
     events: u64,
+}
+
+const PRIOR: [f64; 3] = [0.625, 0.1875, 0.1875];
+
+struct Simplex {
+    weights: [[[f64; 3]; 2]; 256],
+    loss: [f64; 2],
+}
+
+impl Simplex {
+    fn observe(&mut self, front: usize, emission: [f64; 3]) {
+        for (i, weights) in self.weights[front].iter_mut().enumerate() {
+            let ratio: f64 = weights.iter().zip(emission).map(|(w, e)| w * e).sum();
+            self.loss[i] -= ratio.log2();
+            for ((w, e), prior) in weights.iter_mut().zip(emission).zip(PRIOR) {
+                let posterior = *w * e / ratio;
+                let update = if i == 0 {
+                    posterior
+                } else {
+                    (31.0 * *w + posterior) / 32.0
+                };
+                *w = (255.0 * update + prior) / 256.0;
+            }
+        }
+    }
 }
 
 impl Bits for Timescales {
@@ -246,6 +272,9 @@ impl Bits for Timescales {
             let long = self.long.emission(front, symbol, self.probability);
             // The fixed-trust emissions contain 5/8 base probability.
             let (s, l) = ((8.0 * short - 5.0) / 3.0, (8.0 * long - 5.0) / 3.0);
+            if let Some(model) = &mut self.simplex {
+                model.observe(front, [1.0, s, l]);
+            }
             for (i, state) in self.trust[front].iter_mut().enumerate() {
                 let [h, w] = *state;
                 let local = (1.0 - w) * s + w * l;
@@ -289,7 +318,7 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
     if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
         return Err("expected one sorted block".into());
     }
-    if matches!(mode, "timescales" | "trust") {
+    if matches!(mode, "timescales" | "trust" | "simplex") {
         let score = Timescales {
             short: Window::new(),
             long: Window::new(),
@@ -299,6 +328,12 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             excess: [0.0; 5],
             trust: [[[0.5; 2]; 2]; 256],
             trust_loss: [0.0; 2],
+            simplex: (mode == "simplex").then(|| {
+                Box::new(Simplex {
+                    weights: [[PRIOR; 2]; 256],
+                    loss: [0.0; 2],
+                })
+            }),
             events: 0,
         };
         let profile = Profile::RunSiteChain;
@@ -308,8 +343,13 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
         for bits in coder.raw.excess {
             print!("\t{bits:.9}");
         }
-        if mode == "trust" {
+        if mode != "timescales" {
             for bits in coder.raw.trust_loss {
+                print!("\t{bits:.9}");
+            }
+        }
+        if let Some(model) = coder.raw.simplex {
+            for bits in model.loss {
                 print!("\t{bits:.9}");
             }
         }
