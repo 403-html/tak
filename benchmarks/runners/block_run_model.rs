@@ -40,6 +40,8 @@ enum Profile {
     OddsDirect,
     OddsSmooth,
     OddsChain,
+    TimescaleChain,
+    TimescaleSmooth,
     AlphabetChain,
     AlphabetSmooth,
     RunSiteChain,
@@ -54,6 +56,8 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "MSC1" => Ok(Self::TimescaleChain),
+            "MSS1" => Ok(Self::TimescaleSmooth),
             "ALC1" => Ok(Self::AlphabetChain),
             "ALS1" => Ok(Self::AlphabetSmooth),
             "RLC1" | "RRC1" => Ok(Self::RunSiteChain),
@@ -102,6 +106,8 @@ impl Profile {
             | Self::OddsDirect
             | Self::OddsFixed
             | Self::OddsSmooth
+            | Self::TimescaleChain
+            | Self::TimescaleSmooth
             | Self::AlphabetChain
             | Self::AlphabetSmooth
             | Self::RunSiteChain
@@ -145,6 +151,8 @@ impl Profile {
                 | Self::OddsDirect
                 | Self::OddsFixed
                 | Self::OddsSmooth
+                | Self::TimescaleChain
+                | Self::TimescaleSmooth
                 | Self::AlphabetChain
                 | Self::AlphabetSmooth
                 | Self::RunSiteChain
@@ -403,6 +411,8 @@ impl ContextSwitch {
                     | Profile::OddsFixed
                     | Profile::OddsChain
                     | Profile::OddsSmooth
+                    | Profile::TimescaleChain
+                    | Profile::TimescaleSmooth
                     | Profile::AlphabetChain
                     | Profile::RunSiteChain
                     | Profile::AlphabetSmooth
@@ -411,7 +421,9 @@ impl ContextSwitch {
             .then(|| FrequencyCalibration {
                 run_sites: matches!(
                     profile,
-                    Profile::AlphabetChain
+                    Profile::TimescaleChain
+                        | Profile::TimescaleSmooth
+                        | Profile::AlphabetChain
                         | Profile::RunSiteChain
                         | Profile::AlphabetSmooth
                         | Profile::RunSiteSmooth
@@ -541,8 +553,10 @@ impl ContextSwitch {
 }
 
 mod run_alphabet;
+mod run_timescales;
 
 struct Calibrated<B> {
+    scales: Option<Box<run_timescales::Timescales>>,
     alphabet: Option<Box<run_alphabet::RunAlphabet>>,
     contexts: Option<ContextSwitch>,
     raw: B,
@@ -568,6 +582,14 @@ impl<B: Bits> Calibrated<B> {
             )
         });
         Self {
+            scales: matches!(profile, Profile::TimescaleChain | Profile::TimescaleSmooth).then(
+                || {
+                    Box::new(run_timescales::Timescales::new(matches!(
+                        profile,
+                        Profile::TimescaleSmooth
+                    )))
+                },
+            ),
             alphabet: matches!(profile, Profile::AlphabetChain | Profile::AlphabetSmooth)
                 .then(|| Box::new(run_alphabet::RunAlphabet::new())),
             contexts: matches!(
@@ -602,6 +624,16 @@ impl<B: Bits> Bits for Calibrated<B> {
     }
     fn bit(&mut self, general: &mut u16, expected: bool) -> bool {
         if let Some(model) = &mut self.contexts {
+            if let Some(model_scales) = self.scales.as_mut().filter(|s| s.active) {
+                return model.bit(
+                    &mut run_timescales::TimescaleBits {
+                        model: model_scales,
+                        raw: &mut self.raw,
+                    },
+                    general,
+                    expected,
+                );
+            }
             if let Some(alphabet) = self.alphabet.as_mut().filter(|a| a.active()) {
                 return model.bit(
                     &mut run_alphabet::AlphabetBits {
@@ -1360,6 +1392,9 @@ fn encode_runs<B: Bits>(
             }
             previous_runs += 1;
         }
+        if let Some(s) = &mut coder.scales {
+            s.begin(&model.order);
+        }
         if let Some(a) = &mut coder.alphabet {
             a.begin(&model.order);
         }
@@ -1372,6 +1407,9 @@ fn encode_runs<B: Bits>(
         #[cfg(disagreement_probe)]
         coder.raw.end_rank(symbol);
         model.symbol(rank);
+        if let Some(s) = &mut coder.scales {
+            s.end(symbol);
+        }
         if let Some(a) = &mut coder.alphabet {
             a.end(symbol);
         }
@@ -1386,6 +1424,9 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
     let mut model = Runs::new(profile);
     let mut output = Vec::with_capacity(size);
     while output.len() != size {
+        if let Some(s) = &mut coder.scales {
+            s.begin(&model.order);
+        }
         if let Some(a) = &mut coder.alphabet {
             a.begin(&model.order);
         }
@@ -1395,6 +1436,9 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
             return Err("invalid run rank");
         }
         let symbol = model.symbol(rank);
+        if let Some(s) = &mut coder.scales {
+            s.end(symbol);
+        }
         if let Some(a) = &mut coder.alphabet {
             a.end(symbol);
         }
@@ -1690,6 +1734,8 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::TimescaleChain,
+            Profile::TimescaleSmooth,
             Profile::AlphabetChain,
             Profile::AlphabetSmooth,
             Profile::RunSiteChain,

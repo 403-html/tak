@@ -181,9 +181,114 @@ impl Bits for SuccessorScore {
     }
 }
 
+struct Window<const N: usize> {
+    counts: [u16; 256],
+    ring: [u8; N],
+    cursor: usize,
+}
+
+impl<const N: usize> Window<N> {
+    fn new() -> Self {
+        Self {
+            counts: [0; 256],
+            ring: [0; N],
+            cursor: 0,
+        }
+    }
+
+    fn emission(&self, front: usize, symbol: u8, base: f64) -> f64 {
+        let eligible = self.cursor.min(N) - usize::from(self.counts[front]);
+        if eligible == 0 {
+            return 1.0;
+        }
+        let mass = f64::from(self.counts[usize::from(symbol)]) / eligible as f64;
+        (5.0 + 3.0 * mass / base) / 8.0
+    }
+
+    fn observe(&mut self, symbol: u8) {
+        let slot = self.cursor % N;
+        if self.cursor >= N {
+            self.counts[usize::from(self.ring[slot])] -= 1;
+        }
+        self.ring[slot] = symbol;
+        self.counts[usize::from(symbol)] += 1;
+        self.cursor += 1;
+    }
+}
+
+struct Timescales {
+    short: Window<16>,
+    long: Window<256>,
+    weights: [[f64; 2]; 256],
+    front: Option<usize>,
+    probability: f64,
+    excess: [f64; 5],
+    events: u64,
+}
+
+impl Bits for Timescales {
+    fn begin_rank(&mut self, front: u8, _: u8, first: bool) {
+        self.front = (!first).then_some(usize::from(front));
+        self.probability = 1.0;
+    }
+    fn bit(&mut self, p: &mut u16, bit: bool) -> bool {
+        if self.front.is_some() {
+            self.probability *= f64::from(if bit { 4096 - *p } else { *p }) / 4096.0;
+        }
+        adapt(p, bit);
+        bit
+    }
+    fn end_rank(&mut self, symbol: u8) {
+        if let Some(front) = self.front.take() {
+            let short = self.short.emission(front, symbol, self.probability);
+            let long = self.long.emission(front, symbol, self.probability);
+            let weights = &mut self.weights[front];
+            for (i, w) in weights.iter_mut().enumerate() {
+                let ratio = (1.0 - *w) * short + *w * long;
+                self.excess[i] -= ratio.log2();
+                let posterior = (1.0 + 510.0 * *w * long / ratio) / 512.0;
+                *w = if i == 0 {
+                    posterior
+                } else {
+                    (31.0 * *w + posterior) / 32.0
+                };
+            }
+            for (sum, ratio) in self.excess[2..]
+                .iter_mut()
+                .zip([short, long, (short + long) / 2.0])
+            {
+                *sum -= ratio.log2();
+            }
+            self.events += 1;
+        }
+        self.short.observe(symbol);
+        self.long.observe(symbol);
+    }
+}
+
 pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Error>> {
     if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
         return Err("expected one sorted block".into());
+    }
+    if mode == "timescales" {
+        let score = Timescales {
+            short: Window::new(),
+            long: Window::new(),
+            weights: [[0.5; 2]; 256],
+            front: None,
+            probability: 1.0,
+            excess: [0.0; 5],
+            events: 0,
+        };
+        let profile = Profile::RunSiteChain;
+        let mut coder = Calibrated::new(score, profile);
+        encode_runs(&std::fs::read(path)?, profile, None, &mut coder);
+        print!("timescales\t{}", coder.raw.events);
+        for bits in coder.raw.excess {
+            print!("\t{bits:.9}");
+        }
+        println!();
+        return Ok(());
     }
     let (source, lanes) = match mode {
         "successor" => (Source::Pair(vec![None; 65536]), 65536),
@@ -233,6 +338,23 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_window_drops_a_symbol_that_the_long_window_still_predicts() {
+        let mut short = Window::<16>::new();
+        let mut long = Window::<256>::new();
+        for symbol in std::iter::once(2).chain([0, 1].into_iter().cycle().take(16)) {
+            short.observe(symbol);
+            long.observe(symbol);
+        }
+        // Exclude the current front (1). Only the long window still has symbol 2.
+        assert_eq!(short.emission(1, 2, 0.125), 5.0 / 8.0);
+        assert_eq!(
+            long.emission(1, 2, 0.125),
+            (5.0 + 3.0 * (1.0 / 9.0) / 0.125) / 8.0
+        );
+        assert_eq!(Window::<16>::new().emission(1, 2, 0.125), 1.0);
+    }
 
     #[test]
     fn continuation_reads_history_before_overwriting_the_ring() {
