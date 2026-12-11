@@ -186,6 +186,7 @@ struct Window<const N: usize> {
     ring: [u8; N],
     cursor: usize,
     distinct: usize,
+    stamps: [u64; 256],
 }
 
 impl<const N: usize> Window<N> {
@@ -195,6 +196,7 @@ impl<const N: usize> Window<N> {
             ring: [0; N],
             cursor: 0,
             distinct: 0,
+            stamps: [0; 256],
         }
     }
 
@@ -205,6 +207,18 @@ impl<const N: usize> Window<N> {
         }
         let mass = f64::from(self.counts[usize::from(symbol)]) / eligible as f64;
         (5.0 + 3.0 * mass / base) / 8.0
+    }
+
+    fn linear(&self, front: usize, symbol: u8, base: f64) -> f64 {
+        let m = self.cursor.min(N) as u64;
+        let offset = self.cursor as u64 - m;
+        let weight = |s| self.stamps[s] - offset * u64::from(self.counts[s as usize]);
+        let eligible = m * (m + 1) / 2 - weight(front);
+        if eligible == 0 {
+            1.0
+        } else {
+            weight(usize::from(symbol)) as f64 / (eligible as f64 * base)
+        }
     }
 
     fn discounted(&self, front: usize, ratio: f64) -> f64 {
@@ -221,9 +235,11 @@ impl<const N: usize> Window<N> {
         let slot = self.cursor % N;
         if self.cursor >= N {
             let old = &mut self.counts[usize::from(self.ring[slot])];
+            self.stamps[usize::from(self.ring[slot])] -= (self.cursor - N + 1) as u64;
             *old -= 1;
             self.distinct -= usize::from(*old == 0);
         }
+        self.stamps[usize::from(symbol)] += (self.cursor + 1) as u64;
         self.ring[slot] = symbol;
         self.distinct += usize::from(self.counts[usize::from(symbol)] == 0);
         self.counts[usize::from(symbol)] += 1;
@@ -244,6 +260,7 @@ struct Timescales {
     persistence: Option<Box<Persistence>>,
     joint: Option<Box<Joint>>,
     sharing: Option<Box<Sharing>>,
+    recency: Option<Recency>,
     discount_short: bool,
     discount_long: bool,
     events: u64,
@@ -359,6 +376,29 @@ impl Sharing {
     }
 }
 
+struct Recency {
+    lanes: [[[f64; 4]; 2]; 4],
+    loss: [[f64; 2]; 4],
+}
+
+impl Recency {
+    fn observe(&mut self, short: [f64; 2], long: [f64; 2]) {
+        for i in 0..4 {
+            let emission = [
+                1.0,
+                1.0,
+                0.25 + 0.75 * short[i & 1],
+                0.25 + 0.75 * long[i / 2],
+            ];
+            for (j, lane) in self.lanes[i].iter_mut().enumerate() {
+                let evidence: f64 = lane.iter().zip(emission).map(|(p, e)| p * e).sum();
+                self.loss[i][j] -= evidence.log2();
+                update_joint(lane, emission, evidence, lane[2] + lane[3], j == 1);
+            }
+        }
+    }
+}
+
 const PRIOR: [f64; 3] = [0.625, 0.1875, 0.1875];
 
 struct Simplex {
@@ -412,6 +452,16 @@ impl Bits for Timescales {
             } else {
                 l
             };
+            if let Some(model) = &mut self.recency {
+                model.observe(
+                    [
+                        s,
+                        self.short
+                            .discounted(front, self.short.linear(front, symbol, self.probability)),
+                    ],
+                    [l, self.long.linear(front, symbol, self.probability)],
+                );
+            }
             if let Some(model) = &mut self.sharing {
                 model.observe(front, s, l);
             }
@@ -566,6 +616,7 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             | "short-escape"
             | "joint"
             | "sharing"
+            | "recency"
     ) {
         let score = Timescales {
             short: Window::new(),
@@ -588,6 +639,10 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     repeated: false,
                 })
             }),
+            recency: (mode == "recency").then_some(Recency {
+                lanes: [[[0.25; 4]; 2]; 4],
+                loss: [[0.0; 2]; 4],
+            }),
             sharing: (mode == "sharing").then(|| {
                 Box::new(Sharing {
                     locals: [[[0.25; 4]; 256]; 4],
@@ -596,14 +651,17 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     loss: [0.0; 4],
                 })
             }),
-            joint: matches!(mode, "joint" | "sharing").then(|| {
+            joint: matches!(mode, "joint" | "sharing" | "recency").then(|| {
                 Box::new(Joint {
                     lanes: [[[0.25; 4]; 2]; 256],
                     loss: [0.0; 2],
                     dependent: 0,
                 })
             }),
-            discount_short: matches!(mode, "escape" | "short-escape" | "joint" | "sharing"),
+            discount_short: matches!(
+                mode,
+                "escape" | "short-escape" | "joint" | "sharing" | "recency"
+            ),
             discount_long: mode == "escape",
             simplex: matches!(mode, "simplex" | "escape" | "short-escape").then(|| {
                 Box::new(Simplex {
@@ -630,6 +688,11 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                 "\t{:.9}\t{:.9}\t{}",
                 model.loss[0], model.loss[1], model.dependent
             );
+        }
+        if let Some(model) = coder.raw.recency {
+            for bits in model.loss.into_iter().flatten() {
+                print!("\t{bits:.9}");
+            }
         }
         if let Some(model) = coder.raw.sharing {
             for loss in model.loss {
