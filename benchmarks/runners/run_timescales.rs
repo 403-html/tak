@@ -77,11 +77,17 @@ impl Timescales {
             smooth: matches!(profile, Profile::TimescaleSmooth),
             hot: matches!(
                 profile,
-                Profile::TrustDiscount | Profile::TrustChain | Profile::TrustSmooth
+                Profile::LengthCache
+                    | Profile::TrustDiscount
+                    | Profile::TrustChain
+                    | Profile::TrustSmooth
             )
             .then(|| Box::new([Q / 2; 256])),
-            smooth_hot: matches!(profile, Profile::TrustSmooth | Profile::TrustDiscount),
-            discount: matches!(profile, Profile::TrustDiscount),
+            smooth_hot: matches!(
+                profile,
+                Profile::TrustSmooth | Profile::LengthCache | Profile::TrustDiscount
+            ),
+            discount: matches!(profile, Profile::LengthCache | Profile::TrustDiscount),
             base_split: [1, 1],
             active: false,
             mass: [0; 2],
