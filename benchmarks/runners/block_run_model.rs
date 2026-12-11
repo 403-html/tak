@@ -40,6 +40,7 @@ enum Profile {
     OddsDirect,
     OddsSmooth,
     OddsChain,
+    TrustDiscount,
     TrustChain,
     TrustSmooth,
     TimescaleChain,
@@ -58,6 +59,7 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "ATD1" => Ok(Self::TrustDiscount),
             "ATC1" => Ok(Self::TrustChain),
             "ATS1" => Ok(Self::TrustSmooth),
             "MSC1" => Ok(Self::TimescaleChain),
@@ -111,6 +113,7 @@ impl Profile {
             | Self::OddsFixed
             | Self::OddsSmooth
             | Self::TimescaleChain
+            | Self::TrustDiscount
             | Self::TrustChain
             | Self::TrustSmooth
             | Self::TimescaleSmooth
@@ -158,6 +161,7 @@ impl Profile {
                 | Self::OddsFixed
                 | Self::OddsSmooth
                 | Self::TimescaleChain
+                | Self::TrustDiscount
                 | Self::TrustChain
                 | Self::TrustSmooth
                 | Self::TimescaleSmooth
@@ -420,6 +424,7 @@ impl ContextSwitch {
                     | Profile::OddsChain
                     | Profile::OddsSmooth
                     | Profile::TimescaleChain
+                    | Profile::TrustDiscount
                     | Profile::TrustChain
                     | Profile::TrustSmooth
                     | Profile::TimescaleSmooth
@@ -432,6 +437,7 @@ impl ContextSwitch {
                 run_sites: matches!(
                     profile,
                     Profile::TimescaleChain
+                        | Profile::TrustDiscount
                         | Profile::TrustChain
                         | Profile::TrustSmooth
                         | Profile::TimescaleSmooth
@@ -597,6 +603,7 @@ impl<B: Bits> Calibrated<B> {
             scales: matches!(
                 profile,
                 Profile::TimescaleChain
+                    | Profile::TrustDiscount
                     | Profile::TrustChain
                     | Profile::TrustSmooth
                     | Profile::TimescaleSmooth
@@ -1746,6 +1753,7 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::TrustDiscount,
             Profile::TrustChain,
             Profile::TrustSmooth,
             Profile::TimescaleChain,

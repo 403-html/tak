@@ -59,6 +59,8 @@ pub(super) struct Timescales {
     smooth: bool,
     hot: Option<Box<[u64; 256]>>,
     smooth_hot: bool,
+    discount: bool,
+    base_split: [u64; 2],
     mass: [u64; 2],
     lo: usize,
     hi: usize,
@@ -73,9 +75,14 @@ impl Timescales {
             weights: [Q / 2; 256],
             front: 0,
             smooth: matches!(profile, Profile::TimescaleSmooth),
-            hot: matches!(profile, Profile::TrustChain | Profile::TrustSmooth)
-                .then(|| Box::new([Q / 2; 256])),
-            smooth_hot: matches!(profile, Profile::TrustSmooth),
+            hot: matches!(
+                profile,
+                Profile::TrustDiscount | Profile::TrustChain | Profile::TrustSmooth
+            )
+            .then(|| Box::new([Q / 2; 256])),
+            smooth_hot: matches!(profile, Profile::TrustSmooth | Profile::TrustDiscount),
+            discount: matches!(profile, Profile::TrustDiscount),
+            base_split: [1, 1],
             active: false,
             mass: [0; 2],
             lo: 1,
@@ -95,6 +102,14 @@ impl Timescales {
             .as_ref()
             .map_or(3 * Q / 8, |h| 3 * h[self.front] / 4);
         self.mass = [rate * (Q - w) / Q, rate * w / Q];
+        if self.discount {
+            let count = self.short.counts[self.front];
+            let n = self.short.cursor.min(16) as u64 - u64::from(count);
+            let d = self.short.distinct as u64 - u64::from(count != 0);
+            let base = Q - self.mass[0] - self.mass[1];
+            self.mass[0] = self.mass[0] * n / (n + d);
+            self.base_split = [base, Q - self.mass[0] - self.mass[1]];
+        }
         self.lo = 1;
         self.hi = 256;
         self.magnitude = true;
@@ -105,6 +120,11 @@ impl Timescales {
         if self.active {
             let w = &mut self.weights[self.front];
             let base = Q - self.mass[0] - self.mass[1];
+            let base = if self.discount {
+                base * self.base_split[0] / self.base_split[1]
+            } else {
+                base
+            };
             if let Some(hot) = &mut self.hot {
                 let h = &mut hot[self.front];
                 let base_hot = Q * *h / (4 * Q - 3 * *h);
@@ -182,6 +202,7 @@ mod tests {
         for (profile, digest) in [
             (Profile::TimescaleChain, 0xc2ad20c06a8a92cb),
             (Profile::TimescaleSmooth, 0xdaafb2973f43842f),
+            (Profile::TrustDiscount, 0x3e4262acb5b7b702),
             (Profile::TrustChain, 0xf130bf9ab70cbe9e),
             (Profile::TrustSmooth, 0x18fd447a9b0c6469),
         ] {
