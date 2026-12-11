@@ -11,3 +11,7 @@ Before each bit, for each window let n be the mass under the current prefix and 
 After the rank compute t=b+floor((Q−a−b)w/Q) and v=128+floor(65280t/Q). MSC1 stores v for the front byte. MSS1 stores floor((31w+v+16)/32). Append the actual symbol to both windows, including when rank mixing was inactive. Code length with RLC1. No learned parameters are transmitted.
 
 Use the RFC 0131 conformance trace (512 runs, 3846 frequencies, FNV-1a on numerical frequencies). Direct enumeration of eligible symbol paths gives hexadecimal c2ad20c06a8a92cb for MSC1 and daafb2973f43842f for MSS1.
+
+## Decision
+
+The smallest verified full enwik9 stream is MSC1 at 183,584,938 bytes. Keep ALC1 available for the structured inputs on which it is smaller. [Full results](../../research/experiments/2026-12-10-alphabet-timescale-streams.md)
