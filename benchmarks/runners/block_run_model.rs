@@ -190,6 +190,8 @@ trait Bits {
     fn begin_rank(&mut self, _front: u8, _older: u8, _first: bool) {}
     #[cfg(disagreement_probe)]
     fn end_rank(&mut self, _symbol: u8, _length: usize) {}
+    #[cfg(disagreement_probe)]
+    fn end_length(&mut self, _symbol: u8, _length: usize) {}
     fn fine_history(
         &mut self,
         _family: usize,
@@ -1434,6 +1436,8 @@ fn encode_runs<B: Bits>(
         }
         coder.length = true;
         model.length(coder, length, symbol);
+        #[cfg(disagreement_probe)]
+        coder.raw.end_length(symbol, length);
         at += length;
     }
 }

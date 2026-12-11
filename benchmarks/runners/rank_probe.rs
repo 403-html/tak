@@ -367,9 +367,98 @@ impl Bits for Timescales {
     }
 }
 
+#[derive(Clone, Copy)]
+struct LengthHistory {
+    ring: [usize; 16],
+    visits: usize,
+    distinct: usize,
+    weights: [f64; 2],
+}
+
+struct LengthProbe {
+    lanes: Box<[LengthHistory; 256]>,
+    probability: Option<f64>,
+    loss: [f64; 3],
+    events: u64,
+}
+
+impl Bits for LengthProbe {
+    fn end_rank(&mut self, _: u8, _: usize) {
+        self.probability = Some(1.0);
+    }
+
+    fn bit(&mut self, p: &mut u16, bit: bool) -> bool {
+        if let Some(prob) = &mut self.probability {
+            *prob *= f64::from(if bit { 4096 - *p } else { *p }) / 4096.0;
+        }
+        adapt(p, bit);
+        bit
+    }
+
+    fn end_length(&mut self, symbol: u8, length: usize) {
+        let p = self.probability.take().expect("length start");
+        let lane = &mut self.lanes[usize::from(symbol)];
+        let n = lane.visits.min(16);
+        let history = &lane.ring[..n];
+        let k = history.iter().filter(|&&v| v == length).count();
+        let local = if n == 0 {
+            1.0
+        } else {
+            (k as f64 / p + lane.distinct as f64) / (n + lane.distinct) as f64
+        };
+        let hot = (1.0 + 3.0 * local) / 4.0;
+        for (i, w) in [lane.weights[0], lane.weights[1], 0.5]
+            .into_iter()
+            .enumerate()
+        {
+            let ratio = 1.0 - w + w * hot;
+            self.loss[i] -= ratio.log2();
+            let next = (1.0 + 510.0 * w * hot / ratio) / 512.0;
+            match i {
+                0 => lane.weights[0] = next,
+                1 => lane.weights[1] = (31.0 * w + next) / 32.0,
+                _ => {}
+            }
+        }
+        let slot = lane.visits % 16;
+        let old = lane.ring[slot];
+        lane.distinct += usize::from(k == 0);
+        lane.ring[slot] = length;
+        if n == 16 && !lane.ring.contains(&old) {
+            lane.distinct -= 1;
+        }
+        lane.visits += 1;
+        self.events += 1;
+    }
+}
+
 pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Error>> {
     if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
         return Err("expected one sorted block".into());
+    }
+    if mode == "exact-length" {
+        let score = LengthProbe {
+            lanes: Box::new(
+                [LengthHistory {
+                    ring: [0; 16],
+                    visits: 0,
+                    distinct: 0,
+                    weights: [0.5; 2],
+                }; 256],
+            ),
+            probability: None,
+            loss: [0.0; 3],
+            events: 0,
+        };
+        let profile = Profile::TrustSmooth;
+        let mut coder = Calibrated::new(score, profile);
+        encode_runs(&std::fs::read(path)?, profile, None, &mut coder);
+        print!("{mode}\t{}", coder.raw.events);
+        for bits in coder.raw.loss {
+            print!("\t{bits:.9}");
+        }
+        println!();
+        return Ok(());
     }
     if matches!(
         mode,
