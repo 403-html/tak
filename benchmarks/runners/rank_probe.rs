@@ -223,6 +223,8 @@ struct Timescales {
     front: Option<usize>,
     probability: f64,
     excess: [f64; 5],
+    trust: [[[f64; 2]; 2]; 256],
+    trust_loss: [f64; 2],
     events: u64,
 }
 
@@ -242,6 +244,23 @@ impl Bits for Timescales {
         if let Some(front) = self.front.take() {
             let short = self.short.emission(front, symbol, self.probability);
             let long = self.long.emission(front, symbol, self.probability);
+            // The fixed-trust emissions contain 5/8 base probability.
+            let (s, l) = ((8.0 * short - 5.0) / 3.0, (8.0 * long - 5.0) / 3.0);
+            for (i, state) in self.trust[front].iter_mut().enumerate() {
+                let [h, w] = *state;
+                let local = (1.0 - w) * s + w * l;
+                let rate = 0.75 * h;
+                let ratio = 1.0 - rate + rate * local;
+                self.trust_loss[i] -= ratio.log2();
+                let transition = |p: f64| (1.0 + 510.0 * p) / 512.0;
+                let next_hot = transition(h * (0.25 + 0.75 * local) / ratio);
+                state[0] = if i == 0 {
+                    next_hot
+                } else {
+                    (31.0 * h + next_hot) / 32.0
+                };
+                state[1] = transition(w * (1.0 - rate + rate * l) / ratio);
+            }
             let weights = &mut self.weights[front];
             for (i, w) in weights.iter_mut().enumerate() {
                 let ratio = (1.0 - *w) * short + *w * long;
@@ -270,7 +289,7 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
     if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
         return Err("expected one sorted block".into());
     }
-    if mode == "timescales" {
+    if matches!(mode, "timescales" | "trust") {
         let score = Timescales {
             short: Window::new(),
             long: Window::new(),
@@ -278,14 +297,21 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             front: None,
             probability: 1.0,
             excess: [0.0; 5],
+            trust: [[[0.5; 2]; 2]; 256],
+            trust_loss: [0.0; 2],
             events: 0,
         };
         let profile = Profile::RunSiteChain;
         let mut coder = Calibrated::new(score, profile);
         encode_runs(&std::fs::read(path)?, profile, None, &mut coder);
-        print!("timescales\t{}", coder.raw.events);
+        print!("{mode}\t{}", coder.raw.events);
         for bits in coder.raw.excess {
             print!("\t{bits:.9}");
+        }
+        if mode == "trust" {
+            for bits in coder.raw.trust_loss {
+                print!("\t{bits:.9}");
+            }
         }
         println!();
         return Ok(());
