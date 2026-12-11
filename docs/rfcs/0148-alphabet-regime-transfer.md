@@ -1,0 +1,5 @@
+# RFC 0148. Transfer local regime evidence across successive front bytes
+
+Consecutive sorted runs have different front bytes but can occupy the same neighborhood. A front-specific posterior can therefore be stale when the neighborhood changes between visits. Before scoring each rank mix its stored joint table with the posterior stored after the preceding scored rank. Freeze the shared fraction at one quarter. Update the selected front using this mixed prior and the RFC 0146 update. Save its resulting table for the next rank. No new tensor dimension is needed.
+
+Compare immediate sharing with front-only, pooled-only, and the same one-quarter weight on a posterior delayed by 64 scored ranks. Initialize the shared and delayed tables uniformly. Also test product projection with identical immediate sharing. Require immediate sharing to beat front-only, pooled-only and delayed sharing on all RFC 0146 pooled panels before integer validation. Compare the projected control separately. Select no weight using test scores.
