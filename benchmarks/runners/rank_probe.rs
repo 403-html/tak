@@ -129,7 +129,7 @@ impl Bits for SuccessorScore {
         bit
     }
 
-    fn end_rank(&mut self, symbol: u8) {
+    fn end_rank(&mut self, symbol: u8, _length: usize) {
         let point_mass = |s: u8| f64::from(u8::from(s == symbol));
         let mass = match &mut self.source {
             Source::Pair(last) => self
@@ -226,7 +226,30 @@ struct Timescales {
     trust: [[[f64; 2]; 2]; 256],
     trust_loss: [f64; 2],
     simplex: Option<Box<Simplex>>,
+    persistence: Option<Box<Persistence>>,
     events: u64,
+}
+
+fn update_trust(h: f64, w: f64, short: f64, long: f64, smooth: bool) -> (f64, f64, f64) {
+    let local = (1.0 - w) * short + w * long;
+    let rate = 0.75 * h;
+    let ratio = 1.0 - rate + rate * local;
+    let transition = |p: f64| (1.0 + 510.0 * p) / 512.0;
+    let hot = transition(h * (0.25 + 0.75 * local) / ratio);
+    let next = if smooth { (31.0 * h + hot) / 32.0 } else { hot };
+    (
+        next,
+        transition(w * (1.0 - rate + rate * long) / ratio),
+        -ratio.log2(),
+    )
+}
+
+struct Persistence {
+    hot: [[f64; 256]; 2],
+    long: [f64; 256],
+    simplex: [Simplex; 2],
+    loss: f64,
+    repeated: bool,
 }
 
 const PRIOR: [f64; 3] = [0.625, 0.1875, 0.1875];
@@ -266,7 +289,7 @@ impl Bits for Timescales {
         adapt(p, bit);
         bit
     }
-    fn end_rank(&mut self, symbol: u8) {
+    fn end_rank(&mut self, symbol: u8, length: usize) {
         if let Some(front) = self.front.take() {
             let short = self.short.emission(front, symbol, self.probability);
             let long = self.long.emission(front, symbol, self.probability);
@@ -275,20 +298,20 @@ impl Bits for Timescales {
             if let Some(model) = &mut self.simplex {
                 model.observe(front, [1.0, s, l]);
             }
+            if let Some(model) = &mut self.persistence {
+                let lane = usize::from(model.repeated);
+                let hot = &mut model.hot[lane][front];
+                let long = &mut model.long[front];
+                let (h, w, loss) = update_trust(*hot, *long, s, l, true);
+                *hot = h;
+                *long = w;
+                model.loss += loss;
+                model.simplex[lane].observe(front, [1.0, s, l]);
+            }
             for (i, state) in self.trust[front].iter_mut().enumerate() {
-                let [h, w] = *state;
-                let local = (1.0 - w) * s + w * l;
-                let rate = 0.75 * h;
-                let ratio = 1.0 - rate + rate * local;
-                self.trust_loss[i] -= ratio.log2();
-                let transition = |p: f64| (1.0 + 510.0 * p) / 512.0;
-                let next_hot = transition(h * (0.25 + 0.75 * local) / ratio);
-                state[0] = if i == 0 {
-                    next_hot
-                } else {
-                    (31.0 * h + next_hot) / 32.0
-                };
-                state[1] = transition(w * (1.0 - rate + rate * l) / ratio);
+                let (h, w, loss) = update_trust(state[0], state[1], s, l, i == 1);
+                *state = [h, w];
+                self.trust_loss[i] += loss;
             }
             let weights = &mut self.weights[front];
             for (i, w) in weights.iter_mut().enumerate() {
@@ -309,6 +332,9 @@ impl Bits for Timescales {
             }
             self.events += 1;
         }
+        if let Some(model) = &mut self.persistence {
+            model.repeated = length > 1;
+        }
         self.short.observe(symbol);
         self.long.observe(symbol);
     }
@@ -318,7 +344,7 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
     if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
         return Err("expected one sorted block".into());
     }
-    if matches!(mode, "timescales" | "trust" | "simplex") {
+    if matches!(mode, "timescales" | "trust" | "simplex" | "persistence") {
         let score = Timescales {
             short: Window::new(),
             long: Window::new(),
@@ -328,6 +354,18 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             excess: [0.0; 5],
             trust: [[[0.5; 2]; 2]; 256],
             trust_loss: [0.0; 2],
+            persistence: (mode == "persistence").then(|| {
+                Box::new(Persistence {
+                    hot: [[0.5; 256]; 2],
+                    long: [0.5; 256],
+                    simplex: std::array::from_fn(|_| Simplex {
+                        weights: [[PRIOR; 2]; 256],
+                        loss: [0.0; 2],
+                    }),
+                    loss: 0.0,
+                    repeated: false,
+                })
+            }),
             simplex: (mode == "simplex").then(|| {
                 Box::new(Simplex {
                     weights: [[PRIOR; 2]; 256],
@@ -347,6 +385,13 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             for bits in coder.raw.trust_loss {
                 print!("\t{bits:.9}");
             }
+        }
+        if let Some(model) = coder.raw.persistence {
+            print!(
+                "\t{:.9}\t{:.9}",
+                model.loss,
+                model.simplex[0].loss[1] + model.simplex[1].loss[1]
+            );
         }
         if let Some(model) = coder.raw.simplex {
             for bits in model.loss {

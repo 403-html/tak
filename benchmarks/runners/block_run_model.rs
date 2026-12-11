@@ -185,7 +185,7 @@ trait Bits {
     #[cfg(disagreement_probe)]
     fn begin_rank(&mut self, _front: u8, _older: u8, _first: bool) {}
     #[cfg(disagreement_probe)]
-    fn end_rank(&mut self, _symbol: u8) {}
+    fn end_rank(&mut self, _symbol: u8, _length: usize) {}
     fn fine_history(
         &mut self,
         _family: usize,
@@ -1417,7 +1417,7 @@ fn encode_runs<B: Bits>(
             .begin_rank(model.order[0], model.order[1], at == 0);
         model.rank(coder, rank + usize::from(at == 0));
         #[cfg(disagreement_probe)]
-        coder.raw.end_rank(symbol);
+        coder.raw.end_rank(symbol, length);
         model.symbol(rank);
         if let Some(s) = &mut coder.scales {
             s.end(symbol);
