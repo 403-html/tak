@@ -243,6 +243,7 @@ struct Timescales {
     simplex: Option<Box<Simplex>>,
     persistence: Option<Box<Persistence>>,
     joint: Option<Box<Joint>>,
+    sharing: Option<Box<Sharing>>,
     discount_short: bool,
     discount_long: bool,
     events: u64,
@@ -283,38 +284,78 @@ impl Joint {
             let old_hot = lane[2] + lane[3];
             let evidence: f64 = lane.iter().zip(emission).map(|(p, e)| p * e).sum();
             self.loss[i] -= evidence.log2();
-            for (p, e) in lane.iter_mut().zip(emission) {
-                *p *= e / evidence;
-            }
-            if i == 0 && (lane[0] * lane[3] - lane[1] * lane[2]).abs() > 0.000001 {
+            if update_joint(lane, emission, evidence, old_hot, i == 0) {
                 self.dependent += 1;
             }
-            for axis in [1, 2] {
-                let prior = *lane;
-                for (j, p) in lane.iter_mut().enumerate() {
-                    *p = (511.0 * prior[j] + prior[j ^ axis]) / 512.0;
-                }
-            }
-            let hot = lane[2] + lane[3];
-            let long = lane[1] + lane[3];
-            let target = (31.0 * old_hot + hot) / 32.0;
-            if i == 0 {
-                *lane = [
-                    (1.0 - target) * (1.0 - long),
-                    (1.0 - target) * long,
-                    target * (1.0 - long),
-                    target * long,
-                ];
-            } else {
-                let donor = if hot > target { 2 } else { 0 };
-                let fraction = (hot - target).abs() / if donor == 2 { hot } else { 1.0 - hot };
-                for column in 0..2 {
-                    let change = lane[donor + column] * fraction;
-                    lane[donor + column] -= change;
-                    lane[(2 - donor) + column] += change;
-                }
-            }
         }
+    }
+}
+
+fn update_joint(
+    lane: &mut [f64; 4],
+    emission: [f64; 4],
+    evidence: f64,
+    old_hot: f64,
+    project: bool,
+) -> bool {
+    let mut dependent = false;
+    for (p, e) in lane.iter_mut().zip(emission) {
+        *p *= e / evidence;
+    }
+    if project && (lane[0] * lane[3] - lane[1] * lane[2]).abs() > 0.000001 {
+        dependent = true;
+    }
+    for axis in [1, 2] {
+        let prior = *lane;
+        for (j, p) in lane.iter_mut().enumerate() {
+            *p = (511.0 * prior[j] + prior[j ^ axis]) / 512.0;
+        }
+    }
+    let hot = lane[2] + lane[3];
+    let long = lane[1] + lane[3];
+    let target = (31.0 * old_hot + hot) / 32.0;
+    if project {
+        *lane = [
+            (1.0 - target) * (1.0 - long),
+            (1.0 - target) * long,
+            target * (1.0 - long),
+            target * long,
+        ];
+    } else {
+        let donor = if hot > target { 2 } else { 0 };
+        let fraction = (hot - target).abs() / if donor == 2 { hot } else { 1.0 - hot };
+        for column in 0..2 {
+            let change = lane[donor + column] * fraction;
+            lane[donor + column] -= change;
+            lane[(2 - donor) + column] += change;
+        }
+    }
+    dependent
+}
+
+struct Sharing {
+    locals: [[[f64; 4]; 256]; 4],
+    recent: [[[f64; 4]; 64]; 4],
+    cursor: usize,
+    loss: [f64; 4],
+}
+
+impl Sharing {
+    fn observe(&mut self, front: usize, s: f64, l: f64) {
+        let emission = [1.0, 1.0, 0.25 + 0.75 * s, 0.25 + 0.75 * l];
+        for i in 0..4 {
+            let lag = if i == 2 { 64 } else { 1 };
+            let shared = self.recent[i][(self.cursor + 64 - lag) % 64];
+            let lane = &mut self.locals[i][front];
+            for (p, q) in lane.iter_mut().zip(shared) {
+                *p = if i == 1 { q } else { 0.75 * *p + 0.25 * q };
+            }
+            let evidence: f64 = lane.iter().zip(emission).map(|(p, e)| p * e).sum();
+            self.loss[i] -= evidence.log2();
+            update_joint(lane, emission, evidence, lane[2] + lane[3], i == 3);
+            self.recent[i][self.cursor % 64] = *lane;
+        }
+        self.cursor += 1;
     }
 }
 
@@ -371,6 +412,9 @@ impl Bits for Timescales {
             } else {
                 l
             };
+            if let Some(model) = &mut self.sharing {
+                model.observe(front, s, l);
+            }
             if let Some(model) = &mut self.joint {
                 model.observe(front, s, l);
             }
@@ -514,7 +558,14 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
     }
     if matches!(
         mode,
-        "timescales" | "trust" | "simplex" | "persistence" | "escape" | "short-escape" | "joint"
+        "timescales"
+            | "trust"
+            | "simplex"
+            | "persistence"
+            | "escape"
+            | "short-escape"
+            | "joint"
+            | "sharing"
     ) {
         let score = Timescales {
             short: Window::new(),
@@ -537,14 +588,22 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     repeated: false,
                 })
             }),
-            joint: (mode == "joint").then(|| {
+            sharing: (mode == "sharing").then(|| {
+                Box::new(Sharing {
+                    locals: [[[0.25; 4]; 256]; 4],
+                    recent: [[[0.25; 4]; 64]; 4],
+                    cursor: 0,
+                    loss: [0.0; 4],
+                })
+            }),
+            joint: matches!(mode, "joint" | "sharing").then(|| {
                 Box::new(Joint {
                     lanes: [[[0.25; 4]; 2]; 256],
                     loss: [0.0; 2],
                     dependent: 0,
                 })
             }),
-            discount_short: matches!(mode, "escape" | "short-escape" | "joint"),
+            discount_short: matches!(mode, "escape" | "short-escape" | "joint" | "sharing"),
             discount_long: mode == "escape",
             simplex: matches!(mode, "simplex" | "escape" | "short-escape").then(|| {
                 Box::new(Simplex {
@@ -571,6 +630,11 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                 "\t{:.9}\t{:.9}\t{}",
                 model.loss[0], model.loss[1], model.dependent
             );
+        }
+        if let Some(model) = coder.raw.sharing {
+            for loss in model.loss {
+                print!("\t{loss:.9}");
+            }
         }
         if let Some(model) = coder.raw.persistence {
             print!(
