@@ -294,6 +294,10 @@ mod tests {
         for (profile, digest) in [
             (Profile::TimescaleChain, 0xc2ad20c06a8a92cb),
             (Profile::TimescaleSmooth, 0xdaafb2973f43842f),
+            (Profile::JointTable, 0x784db05664fbe05b),
+            (Profile::JointProduct, 0x34534ad6c5b4124a),
+            (Profile::PooledJoint, 0xbaeef9e0cd2c1030),
+            (Profile::PooledProduct, 0xb3963585a275ca4a),
             (Profile::TrustDiscount, 0x3e4262acb5b7b702),
             (Profile::TrustChain, 0xf130bf9ab70cbe9e),
             (Profile::TrustSmooth, 0x18fd447a9b0c6469),

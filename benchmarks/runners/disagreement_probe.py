@@ -19,7 +19,8 @@ def main():
     parser.add_argument('--bytes', type=int)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--calibration-history', choices=('recent','pooled','rotation','delayed','split'))
-    modes.add_argument('--rank-probe', choices=('successor', 'lookup', 'lookup-streak', 'extend', 'calibrated', 'alphabet', 'timescales', 'trust', 'simplex', 'persistence', 'escape', 'short-escape', 'joint', 'sharing', 'recency'))
+    modes.add_argument('--rank-probe', choices=('successor', 'lookup', 'lookup-streak', 'extend', 'calibrated', 'alphabet', 'timescales', 'trust', 'simplex', 'persistence', 'escape', 'short-escape', 'joint', 'sharing', 'recency', 'successor-distribution'))
+    modes.add_argument('--magnitude-regime', action='store_true')
     modes.add_argument('--exact-length', action='store_true')
     modes.add_argument('--winner-window', type=int, choices=(1, 32), default=1)
     modes.add_argument('--weight-history', choices=('recent','pooled','rotation','delayed'))
@@ -51,6 +52,8 @@ def main():
         del work, buf, data
         start = time.monotonic()
         mode = 'score-disagreement-32' if args.winner_window == 32 else 'score-disagreement'
+        if args.magnitude_regime:
+            mode = 'score-rank-magnitude-regime'
         if args.exact_length:
             mode = 'score-rank-exact-length'
         if args.rank_probe:
