@@ -1,0 +1,3 @@
+# RFC 0147. Preserve the two-site posterior in a complete stream
+
+RFC 0146 demonstrated a non-product posterior after observing a rank. Test the value of retaining its dependence between visits to the same front byte. JAC1 keeps the joint table. JAP1 projects onto its marginals. Freeze ELS1 framing, run-length model, transform, range coder, histories and processing costs apart from the projection. Test exact artifacts on the RFC 0146 Calgary, transfer, reserved (ar, libsqlite3, ISO JSON) and enwik9 window panels. Require JAC1 to beat JAP1 and ELS1 on all four pooled panels before measuring both on full enwik9. Also disclose readelf/MPL and strip/mime/font results independently. Preserve the 1 GiB per-process limit.
