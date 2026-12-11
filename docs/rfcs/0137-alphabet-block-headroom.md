@@ -1,0 +1,5 @@
+# RFC 0137. Measure the opportunity for local alphabet profile selection
+
+A file can contain regions with different alphabet memory lengths. Measure the best possible result from switching ALC1 and MSC1 at fixed 1 MiB boundaries before designing a predictor or a new format. Start fresh at each boundary. Encode each block with both existing profiles and take the smaller complete artifact. Resolve ties in favor of MSC1. Sum the actual artifact sizes. This is an optimistic bound for this partition. It excludes any outer index, and each inner stream already identifies its profile.
+
+Use every RFC 0136 structured and five-file transfer input exceeding 1 MiB. Compare each file with its smaller *unsplit* complete stream. Record the within-partition gain and the net difference after resets and framing. Require a strictly smaller pooled size on each panel before testing the frozen enwik9 windows. Verify both reconstructed block sequences exactly. A rejection applies only to independent 1 MiB streams. A model that preserves the BWT and switches probabilities inside a stream would need a separate experiment.
