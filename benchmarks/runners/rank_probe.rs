@@ -400,7 +400,41 @@ impl Recency {
     }
 }
 
+struct SuccessorGate {
+    weights: [[f64; 256]; 4],
+    lanes: [[f64; 4]; 4],
+    loss: [f64; 4],
+}
+
+impl SuccessorGate {
+    fn observe(&mut self, front: usize, short: f64, long: f64, conditional: f64) {
+        for i in 0..4 {
+            let z = &mut self.weights[i][if i < 2 { front } else { 0 }];
+            let lane = &mut self.lanes[i];
+            let fixed = lane[0] + lane[1] + lane[2] * (0.25 + 0.75 * short) + 0.25 * lane[3];
+            let conditional_evidence = fixed + 0.75 * lane[3] * conditional;
+            let mixed = (1.0 - *z) * long + *z * conditional;
+            let evidence = fixed + 0.75 * lane[3] * mixed;
+            self.loss[i] -= evidence.log2();
+            let next = (1.0 + 510.0 * *z * conditional_evidence / evidence) / 512.0;
+            *z = if i % 2 == 0 {
+                next
+            } else {
+                (31.0 * *z + next) / 32.0
+            };
+            update_joint(
+                lane,
+                [1.0, 1.0, 0.25 + 0.75 * short, 0.25 + 0.75 * mixed],
+                evidence,
+                lane[2] + lane[3],
+                false,
+            );
+        }
+    }
+}
+
 struct SuccessorDistribution {
+    gate: Option<Box<SuccessorGate>>,
     counts: Vec<u16>,
     totals: [u16; 256],
     distinct: [u16; 256],
@@ -420,6 +454,9 @@ impl SuccessorDistribution {
         } else {
             (f64::from(self.counts[key]) / base + d * long) / (n + d)
         };
+        if let Some(gate) = &mut self.gate {
+            gate.observe(front, short, long, conditional);
+        }
         for (i, ratio) in [long, conditional, (conditional + long) / 2.0]
             .into_iter()
             .enumerate()
@@ -726,6 +763,7 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             | "sharing"
             | "recency"
             | "successor-distribution"
+            | "successor-gate"
     ) {
         let score = Timescales {
             short: Window::new(),
@@ -748,17 +786,25 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     repeated: false,
                 })
             }),
-            successor_distribution: (mode == "successor-distribution").then(|| {
-                Box::new(SuccessorDistribution {
-                    counts: vec![0; 65536],
-                    totals: [0; 256],
-                    distinct: [0; 256],
-                    ring: [0; 256],
-                    cursor: 0,
-                    lanes: [[[0.25; 4]; 2]; 3],
-                    loss: [[0.0; 2]; 3],
-                })
-            }),
+            successor_distribution: matches!(mode, "successor-distribution" | "successor-gate")
+                .then(|| {
+                    Box::new(SuccessorDistribution {
+                        gate: (mode == "successor-gate").then(|| {
+                            Box::new(SuccessorGate {
+                                weights: [[0.5; 256]; 4],
+                                lanes: [[0.25; 4]; 4],
+                                loss: [0.0; 4],
+                            })
+                        }),
+                        counts: vec![0; 65536],
+                        totals: [0; 256],
+                        distinct: [0; 256],
+                        ring: [0; 256],
+                        cursor: 0,
+                        lanes: [[[0.25; 4]; 2]; 3],
+                        loss: [[0.0; 2]; 3],
+                    })
+                }),
             recency: (mode == "recency").then_some(Recency {
                 lanes: [[[0.25; 4]; 2]; 4],
                 loss: [[0.0; 2]; 4],
@@ -773,7 +819,7 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             }),
             joint: matches!(
                 mode,
-                "joint" | "sharing" | "recency" | "successor-distribution"
+                "joint" | "sharing" | "recency" | "successor-distribution" | "successor-gate"
             )
             .then(|| {
                 Box::new(Joint {
@@ -790,6 +836,7 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     | "sharing"
                     | "recency"
                     | "successor-distribution"
+                    | "successor-gate"
             ),
             discount_long: mode == "escape",
             simplex: matches!(mode, "simplex" | "escape" | "short-escape").then(|| {
@@ -821,6 +868,11 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
         if let Some(model) = coder.raw.successor_distribution {
             for loss in model.loss.into_iter().flatten() {
                 print!("\t{loss:.9}");
+            }
+            if let Some(gate) = model.gate {
+                for loss in gate.loss {
+                    print!("\t{loss:.9}");
+                }
             }
         }
         if let Some(model) = coder.raw.recency {
