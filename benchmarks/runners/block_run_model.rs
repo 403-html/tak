@@ -40,6 +40,10 @@ enum Profile {
     OddsDirect,
     OddsSmooth,
     OddsChain,
+    LengthCache,
+    TrustDiscount,
+    TrustChain,
+    TrustSmooth,
     TimescaleChain,
     TimescaleSmooth,
     AlphabetChain,
@@ -56,6 +60,10 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "ELS1" => Ok(Self::LengthCache),
+            "ATD1" => Ok(Self::TrustDiscount),
+            "ATC1" => Ok(Self::TrustChain),
+            "ATS1" => Ok(Self::TrustSmooth),
             "MSC1" => Ok(Self::TimescaleChain),
             "MSS1" => Ok(Self::TimescaleSmooth),
             "ALC1" => Ok(Self::AlphabetChain),
@@ -107,6 +115,10 @@ impl Profile {
             | Self::OddsFixed
             | Self::OddsSmooth
             | Self::TimescaleChain
+            | Self::LengthCache
+            | Self::TrustDiscount
+            | Self::TrustChain
+            | Self::TrustSmooth
             | Self::TimescaleSmooth
             | Self::AlphabetChain
             | Self::AlphabetSmooth
@@ -152,6 +164,10 @@ impl Profile {
                 | Self::OddsFixed
                 | Self::OddsSmooth
                 | Self::TimescaleChain
+                | Self::LengthCache
+                | Self::TrustDiscount
+                | Self::TrustChain
+                | Self::TrustSmooth
                 | Self::TimescaleSmooth
                 | Self::AlphabetChain
                 | Self::AlphabetSmooth
@@ -177,7 +193,9 @@ trait Bits {
     #[cfg(disagreement_probe)]
     fn begin_rank(&mut self, _front: u8, _older: u8, _first: bool) {}
     #[cfg(disagreement_probe)]
-    fn end_rank(&mut self, _symbol: u8) {}
+    fn end_rank(&mut self, _symbol: u8, _length: usize) {}
+    #[cfg(disagreement_probe)]
+    fn end_length(&mut self, _symbol: u8, _length: usize) {}
     fn fine_history(
         &mut self,
         _family: usize,
@@ -412,6 +430,10 @@ impl ContextSwitch {
                     | Profile::OddsChain
                     | Profile::OddsSmooth
                     | Profile::TimescaleChain
+                    | Profile::LengthCache
+                    | Profile::TrustDiscount
+                    | Profile::TrustChain
+                    | Profile::TrustSmooth
                     | Profile::TimescaleSmooth
                     | Profile::AlphabetChain
                     | Profile::RunSiteChain
@@ -422,6 +444,10 @@ impl ContextSwitch {
                 run_sites: matches!(
                     profile,
                     Profile::TimescaleChain
+                        | Profile::LengthCache
+                        | Profile::TrustDiscount
+                        | Profile::TrustChain
+                        | Profile::TrustSmooth
                         | Profile::TimescaleSmooth
                         | Profile::AlphabetChain
                         | Profile::RunSiteChain
@@ -553,9 +579,11 @@ impl ContextSwitch {
 }
 
 mod run_alphabet;
+mod run_length_cache;
 mod run_timescales;
 
 struct Calibrated<B> {
+    cache: Option<Box<run_length_cache::LengthCache>>,
     scales: Option<Box<run_timescales::Timescales>>,
     alphabet: Option<Box<run_alphabet::RunAlphabet>>,
     contexts: Option<ContextSwitch>,
@@ -582,14 +610,18 @@ impl<B: Bits> Calibrated<B> {
             )
         });
         Self {
-            scales: matches!(profile, Profile::TimescaleChain | Profile::TimescaleSmooth).then(
-                || {
-                    Box::new(run_timescales::Timescales::new(matches!(
-                        profile,
-                        Profile::TimescaleSmooth
-                    )))
-                },
-            ),
+            cache: matches!(profile, Profile::LengthCache)
+                .then(|| Box::new(run_length_cache::LengthCache::new())),
+            scales: matches!(
+                profile,
+                Profile::TimescaleChain
+                    | Profile::LengthCache
+                    | Profile::TrustDiscount
+                    | Profile::TrustChain
+                    | Profile::TrustSmooth
+                    | Profile::TimescaleSmooth
+            )
+            .then(|| Box::new(run_timescales::Timescales::new(profile))),
             alphabet: matches!(profile, Profile::AlphabetChain | Profile::AlphabetSmooth)
                 .then(|| Box::new(run_alphabet::RunAlphabet::new())),
             contexts: matches!(
@@ -624,6 +656,16 @@ impl<B: Bits> Bits for Calibrated<B> {
     }
     fn bit(&mut self, general: &mut u16, expected: bool) -> bool {
         if let Some(model) = &mut self.contexts {
+            if let Some(cache) = self.cache.as_mut().filter(|c| c.active) {
+                return model.bit(
+                    &mut run_length_cache::LengthBits {
+                        model: cache,
+                        raw: &mut self.raw,
+                    },
+                    general,
+                    expected,
+                );
+            }
             if let Some(model_scales) = self.scales.as_mut().filter(|s| s.active) {
                 return model.bit(
                     &mut run_timescales::TimescaleBits {
@@ -1405,7 +1447,7 @@ fn encode_runs<B: Bits>(
             .begin_rank(model.order[0], model.order[1], at == 0);
         model.rank(coder, rank + usize::from(at == 0));
         #[cfg(disagreement_probe)]
-        coder.raw.end_rank(symbol);
+        coder.raw.end_rank(symbol, length);
         model.symbol(rank);
         if let Some(s) = &mut coder.scales {
             s.end(symbol);
@@ -1413,8 +1455,16 @@ fn encode_runs<B: Bits>(
         if let Some(a) = &mut coder.alphabet {
             a.end(symbol);
         }
+        if let Some(cache) = &mut coder.cache {
+            cache.begin(symbol, model.length_cap);
+        }
         coder.length = true;
         model.length(coder, length, symbol);
+        #[cfg(disagreement_probe)]
+        coder.raw.end_length(symbol, length);
+        if let Some(cache) = &mut coder.cache {
+            cache.end(length);
+        }
         at += length;
     }
 }
@@ -1442,10 +1492,16 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
         if let Some(a) = &mut coder.alphabet {
             a.end(symbol);
         }
+        if let Some(cache) = &mut coder.cache {
+            cache.begin(symbol, model.length_cap);
+        }
         coder.length = true;
         let length = model.length(&mut coder, 1, symbol);
         if length > size - output.len() {
             return Err("invalid run length");
+        }
+        if let Some(cache) = &mut coder.cache {
+            cache.end(length);
         }
         output.resize(output.len() + length, symbol);
     }
@@ -1734,6 +1790,10 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::LengthCache,
+            Profile::TrustDiscount,
+            Profile::TrustChain,
+            Profile::TrustSmooth,
             Profile::TimescaleChain,
             Profile::TimescaleSmooth,
             Profile::AlphabetChain,

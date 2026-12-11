@@ -129,7 +129,7 @@ impl Bits for SuccessorScore {
         bit
     }
 
-    fn end_rank(&mut self, symbol: u8) {
+    fn end_rank(&mut self, symbol: u8, _length: usize) {
         let point_mass = |s: u8| f64::from(u8::from(s == symbol));
         let mass = match &mut self.source {
             Source::Pair(last) => self
@@ -185,6 +185,7 @@ struct Window<const N: usize> {
     counts: [u16; 256],
     ring: [u8; N],
     cursor: usize,
+    distinct: usize,
 }
 
 impl<const N: usize> Window<N> {
@@ -193,6 +194,7 @@ impl<const N: usize> Window<N> {
             counts: [0; 256],
             ring: [0; N],
             cursor: 0,
+            distinct: 0,
         }
     }
 
@@ -205,12 +207,25 @@ impl<const N: usize> Window<N> {
         (5.0 + 3.0 * mass / base) / 8.0
     }
 
+    fn discounted(&self, front: usize, ratio: f64) -> f64 {
+        let n = self.cursor.min(N) - usize::from(self.counts[front]);
+        let d = self.distinct - usize::from(self.counts[front] != 0);
+        if n == 0 {
+            1.0
+        } else {
+            (n as f64 * ratio + d as f64) / (n + d) as f64
+        }
+    }
+
     fn observe(&mut self, symbol: u8) {
         let slot = self.cursor % N;
         if self.cursor >= N {
-            self.counts[usize::from(self.ring[slot])] -= 1;
+            let old = &mut self.counts[usize::from(self.ring[slot])];
+            *old -= 1;
+            self.distinct -= usize::from(*old == 0);
         }
         self.ring[slot] = symbol;
+        self.distinct += usize::from(self.counts[usize::from(symbol)] == 0);
         self.counts[usize::from(symbol)] += 1;
         self.cursor += 1;
     }
@@ -223,7 +238,109 @@ struct Timescales {
     front: Option<usize>,
     probability: f64,
     excess: [f64; 5],
+    trust: [[[f64; 2]; 2]; 256],
+    trust_loss: [f64; 2],
+    simplex: Option<Box<Simplex>>,
+    persistence: Option<Box<Persistence>>,
+    joint: Option<Box<Joint>>,
+    discount_short: bool,
+    discount_long: bool,
     events: u64,
+}
+
+fn update_trust(h: f64, w: f64, short: f64, long: f64, smooth: bool) -> (f64, f64, f64) {
+    let local = (1.0 - w) * short + w * long;
+    let rate = 0.75 * h;
+    let ratio = 1.0 - rate + rate * local;
+    let transition = |p: f64| (1.0 + 510.0 * p) / 512.0;
+    let hot = transition(h * (0.25 + 0.75 * local) / ratio);
+    let next = if smooth { (31.0 * h + hot) / 32.0 } else { hot };
+    (
+        next,
+        transition(w * (1.0 - rate + rate * long) / ratio),
+        -ratio.log2(),
+    )
+}
+
+struct Persistence {
+    hot: [[f64; 256]; 2],
+    long: [f64; 256],
+    simplex: [Simplex; 2],
+    loss: f64,
+    repeated: bool,
+}
+
+struct Joint {
+    lanes: [[[f64; 4]; 2]; 256],
+    loss: [f64; 2],
+    dependent: u64,
+}
+
+impl Joint {
+    fn observe(&mut self, front: usize, short: f64, long: f64) {
+        let emission = [1.0, 1.0, 0.25 + 0.75 * short, 0.25 + 0.75 * long];
+        for (i, lane) in self.lanes[front].iter_mut().enumerate() {
+            let old_hot = lane[2] + lane[3];
+            let evidence: f64 = lane.iter().zip(emission).map(|(p, e)| p * e).sum();
+            self.loss[i] -= evidence.log2();
+            for (p, e) in lane.iter_mut().zip(emission) {
+                *p *= e / evidence;
+            }
+            if i == 0 && (lane[0] * lane[3] - lane[1] * lane[2]).abs() > 0.000001 {
+                self.dependent += 1;
+            }
+            for axis in [1, 2] {
+                let prior = *lane;
+                for (j, p) in lane.iter_mut().enumerate() {
+                    *p = (511.0 * prior[j] + prior[j ^ axis]) / 512.0;
+                }
+            }
+            let hot = lane[2] + lane[3];
+            let long = lane[1] + lane[3];
+            let target = (31.0 * old_hot + hot) / 32.0;
+            if i == 0 {
+                *lane = [
+                    (1.0 - target) * (1.0 - long),
+                    (1.0 - target) * long,
+                    target * (1.0 - long),
+                    target * long,
+                ];
+            } else {
+                let donor = if hot > target { 2 } else { 0 };
+                let fraction = (hot - target).abs() / if donor == 2 { hot } else { 1.0 - hot };
+                for column in 0..2 {
+                    let change = lane[donor + column] * fraction;
+                    lane[donor + column] -= change;
+                    lane[(2 - donor) + column] += change;
+                }
+            }
+        }
+    }
+}
+
+const PRIOR: [f64; 3] = [0.625, 0.1875, 0.1875];
+
+struct Simplex {
+    weights: [[[f64; 3]; 2]; 256],
+    loss: [f64; 2],
+}
+
+impl Simplex {
+    fn observe(&mut self, front: usize, emission: [f64; 3]) {
+        for (i, weights) in self.weights[front].iter_mut().enumerate() {
+            let ratio: f64 = weights.iter().zip(emission).map(|(w, e)| w * e).sum();
+            self.loss[i] -= ratio.log2();
+            for ((w, e), prior) in weights.iter_mut().zip(emission).zip(PRIOR) {
+                let posterior = *w * e / ratio;
+                let update = if i == 0 {
+                    posterior
+                } else {
+                    (31.0 * *w + posterior) / 32.0
+                };
+                *w = (255.0 * update + prior) / 256.0;
+            }
+        }
+    }
 }
 
 impl Bits for Timescales {
@@ -238,10 +355,43 @@ impl Bits for Timescales {
         adapt(p, bit);
         bit
     }
-    fn end_rank(&mut self, symbol: u8) {
+    fn end_rank(&mut self, symbol: u8, length: usize) {
         if let Some(front) = self.front.take() {
             let short = self.short.emission(front, symbol, self.probability);
             let long = self.long.emission(front, symbol, self.probability);
+            // The fixed-trust emissions contain 5/8 base probability.
+            let (s, l) = ((8.0 * short - 5.0) / 3.0, (8.0 * long - 5.0) / 3.0);
+            let s = if self.discount_short {
+                self.short.discounted(front, s)
+            } else {
+                s
+            };
+            let l = if self.discount_long {
+                self.long.discounted(front, l)
+            } else {
+                l
+            };
+            if let Some(model) = &mut self.joint {
+                model.observe(front, s, l);
+            }
+            if let Some(model) = &mut self.simplex {
+                model.observe(front, [1.0, s, l]);
+            }
+            if let Some(model) = &mut self.persistence {
+                let lane = usize::from(model.repeated);
+                let hot = &mut model.hot[lane][front];
+                let long = &mut model.long[front];
+                let (h, w, loss) = update_trust(*hot, *long, s, l, true);
+                *hot = h;
+                *long = w;
+                model.loss += loss;
+                model.simplex[lane].observe(front, [1.0, s, l]);
+            }
+            for (i, state) in self.trust[front].iter_mut().enumerate() {
+                let (h, w, loss) = update_trust(state[0], state[1], s, l, i == 1);
+                *state = [h, w];
+                self.trust_loss[i] += loss;
+            }
             let weights = &mut self.weights[front];
             for (i, w) in weights.iter_mut().enumerate() {
                 let ratio = (1.0 - *w) * short + *w * long;
@@ -261,8 +411,76 @@ impl Bits for Timescales {
             }
             self.events += 1;
         }
+        if let Some(model) = &mut self.persistence {
+            model.repeated = length > 1;
+        }
         self.short.observe(symbol);
         self.long.observe(symbol);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LengthHistory {
+    ring: [usize; 16],
+    visits: usize,
+    distinct: usize,
+    weights: [f64; 2],
+}
+
+struct LengthProbe {
+    lanes: Box<[LengthHistory; 256]>,
+    probability: Option<f64>,
+    loss: [f64; 3],
+    events: u64,
+}
+
+impl Bits for LengthProbe {
+    fn end_rank(&mut self, _: u8, _: usize) {
+        self.probability = Some(1.0);
+    }
+
+    fn bit(&mut self, p: &mut u16, bit: bool) -> bool {
+        if let Some(prob) = &mut self.probability {
+            *prob *= f64::from(if bit { 4096 - *p } else { *p }) / 4096.0;
+        }
+        adapt(p, bit);
+        bit
+    }
+
+    fn end_length(&mut self, symbol: u8, length: usize) {
+        let p = self.probability.take().expect("length start");
+        let lane = &mut self.lanes[usize::from(symbol)];
+        let n = lane.visits.min(16);
+        let history = &lane.ring[..n];
+        let k = history.iter().filter(|&&v| v == length).count();
+        let local = if n == 0 {
+            1.0
+        } else {
+            (k as f64 / p + lane.distinct as f64) / (n + lane.distinct) as f64
+        };
+        let hot = (1.0 + 3.0 * local) / 4.0;
+        for (i, w) in [lane.weights[0], lane.weights[1], 0.5]
+            .into_iter()
+            .enumerate()
+        {
+            let ratio = 1.0 - w + w * hot;
+            self.loss[i] -= ratio.log2();
+            let next = (1.0 + 510.0 * w * hot / ratio) / 512.0;
+            match i {
+                0 => lane.weights[0] = next,
+                1 => lane.weights[1] = (31.0 * w + next) / 32.0,
+                _ => {}
+            }
+        }
+        let slot = lane.visits % 16;
+        let old = lane.ring[slot];
+        lane.distinct += usize::from(k == 0);
+        lane.ring[slot] = length;
+        if n == 16 && !lane.ring.contains(&old) {
+            lane.distinct -= 1;
+        }
+        lane.visits += 1;
+        self.events += 1;
     }
 }
 
@@ -270,7 +488,34 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
     if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
         return Err("expected one sorted block".into());
     }
-    if mode == "timescales" {
+    if mode == "exact-length" {
+        let score = LengthProbe {
+            lanes: Box::new(
+                [LengthHistory {
+                    ring: [0; 16],
+                    visits: 0,
+                    distinct: 0,
+                    weights: [0.5; 2],
+                }; 256],
+            ),
+            probability: None,
+            loss: [0.0; 3],
+            events: 0,
+        };
+        let profile = Profile::TrustSmooth;
+        let mut coder = Calibrated::new(score, profile);
+        encode_runs(&std::fs::read(path)?, profile, None, &mut coder);
+        print!("{mode}\t{}", coder.raw.events);
+        for bits in coder.raw.loss {
+            print!("\t{bits:.9}");
+        }
+        println!();
+        return Ok(());
+    }
+    if matches!(
+        mode,
+        "timescales" | "trust" | "simplex" | "persistence" | "escape" | "short-escape" | "joint"
+    ) {
         let score = Timescales {
             short: Window::new(),
             long: Window::new(),
@@ -278,14 +523,66 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             front: None,
             probability: 1.0,
             excess: [0.0; 5],
+            trust: [[[0.5; 2]; 2]; 256],
+            trust_loss: [0.0; 2],
+            persistence: (mode == "persistence").then(|| {
+                Box::new(Persistence {
+                    hot: [[0.5; 256]; 2],
+                    long: [0.5; 256],
+                    simplex: std::array::from_fn(|_| Simplex {
+                        weights: [[PRIOR; 2]; 256],
+                        loss: [0.0; 2],
+                    }),
+                    loss: 0.0,
+                    repeated: false,
+                })
+            }),
+            joint: (mode == "joint").then(|| {
+                Box::new(Joint {
+                    lanes: [[[0.25; 4]; 2]; 256],
+                    loss: [0.0; 2],
+                    dependent: 0,
+                })
+            }),
+            discount_short: matches!(mode, "escape" | "short-escape" | "joint"),
+            discount_long: mode == "escape",
+            simplex: matches!(mode, "simplex" | "escape" | "short-escape").then(|| {
+                Box::new(Simplex {
+                    weights: [[PRIOR; 2]; 256],
+                    loss: [0.0; 2],
+                })
+            }),
             events: 0,
         };
         let profile = Profile::RunSiteChain;
         let mut coder = Calibrated::new(score, profile);
         encode_runs(&std::fs::read(path)?, profile, None, &mut coder);
-        print!("timescales\t{}", coder.raw.events);
+        print!("{mode}\t{}", coder.raw.events);
         for bits in coder.raw.excess {
             print!("\t{bits:.9}");
+        }
+        if mode != "timescales" {
+            for bits in coder.raw.trust_loss {
+                print!("\t{bits:.9}");
+            }
+        }
+        if let Some(model) = coder.raw.joint {
+            print!(
+                "\t{:.9}\t{:.9}\t{}",
+                model.loss[0], model.loss[1], model.dependent
+            );
+        }
+        if let Some(model) = coder.raw.persistence {
+            print!(
+                "\t{:.9}\t{:.9}",
+                model.loss,
+                model.simplex[0].loss[1] + model.simplex[1].loss[1]
+            );
+        }
+        if let Some(model) = coder.raw.simplex {
+            for bits in model.loss {
+                print!("\t{bits:.9}");
+            }
         }
         println!();
         return Ok(());
