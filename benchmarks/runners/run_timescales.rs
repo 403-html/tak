@@ -52,14 +52,14 @@ impl<const N: usize> Counts<N> {
 
 // Each row stores cold-short, cold-long, hot-short and hot-long mass.
 struct Joint {
-    lanes: [[u64; 4]; 256],
+    lanes: Vec<[u64; 4]>,
     base: [u64; 4],
     project: bool,
 }
 
 impl Joint {
     fn begin(&mut self, front: usize, n: u64, d: u64) -> [u64; 2] {
-        self.base = self.lanes[front];
+        self.base = self.lanes[front % self.lanes.len()];
         let short = 3 * self.base[2] * n / (4 * (n + d));
         let long = 3 * self.base[3] / 4;
         self.base[2] -= short;
@@ -68,7 +68,8 @@ impl Joint {
     }
 
     fn end(&mut self, front: usize, local: [u64; 2]) {
-        let lane = &mut self.lanes[front];
+        let index = front % self.lanes.len();
+        let lane = &mut self.lanes[index];
         let old_hot = lane[2] + lane[3];
         let prior: u64 = self.base.iter().sum();
         let rest = Q - local[0] - local[1];
@@ -127,11 +128,25 @@ impl Timescales {
         Self {
             short: Counts::new(),
             long: Counts::new(),
-            joint: matches!(profile, Profile::JointTable | Profile::JointProduct).then(|| {
+            joint: matches!(
+                profile,
+                Profile::PooledJoint
+                    | Profile::PooledProduct
+                    | Profile::JointTable
+                    | Profile::JointProduct
+            )
+            .then(|| {
                 Box::new(Joint {
-                    lanes: [[Q / 4; 4]; 256],
+                    lanes: vec![
+                        [Q / 4; 4];
+                        if matches!(profile, Profile::PooledJoint | Profile::PooledProduct) {
+                            1
+                        } else {
+                            256
+                        }
+                    ],
                     base: [0; 4],
-                    project: matches!(profile, Profile::JointProduct),
+                    project: matches!(profile, Profile::JointProduct | Profile::PooledProduct),
                 })
             }),
             weights: [Q / 2; 256],

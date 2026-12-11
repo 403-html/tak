@@ -40,6 +40,8 @@ enum Profile {
     OddsDirect,
     OddsSmooth,
     OddsChain,
+    PooledJoint,
+    PooledProduct,
     JointTable,
     JointProduct,
     LengthCache,
@@ -62,6 +64,8 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "PJC1" => Ok(Self::PooledJoint),
+            "PJP1" => Ok(Self::PooledProduct),
             "JAC1" => Ok(Self::JointTable),
             "JAP1" => Ok(Self::JointProduct),
             "ELS1" => Ok(Self::LengthCache),
@@ -119,6 +123,8 @@ impl Profile {
             | Self::OddsFixed
             | Self::OddsSmooth
             | Self::TimescaleChain
+            | Self::PooledJoint
+            | Self::PooledProduct
             | Self::JointTable
             | Self::JointProduct
             | Self::LengthCache
@@ -170,6 +176,8 @@ impl Profile {
                 | Self::OddsFixed
                 | Self::OddsSmooth
                 | Self::TimescaleChain
+                | Self::PooledJoint
+                | Self::PooledProduct
                 | Self::JointTable
                 | Self::JointProduct
                 | Self::LengthCache
@@ -438,6 +446,8 @@ impl ContextSwitch {
                     | Profile::OddsChain
                     | Profile::OddsSmooth
                     | Profile::TimescaleChain
+                    | Profile::PooledJoint
+                    | Profile::PooledProduct
                     | Profile::JointTable
                     | Profile::JointProduct
                     | Profile::LengthCache
@@ -454,6 +464,8 @@ impl ContextSwitch {
                 run_sites: matches!(
                     profile,
                     Profile::TimescaleChain
+                        | Profile::PooledJoint
+                        | Profile::PooledProduct
                         | Profile::JointTable
                         | Profile::JointProduct
                         | Profile::LengthCache
@@ -624,12 +636,18 @@ impl<B: Bits> Calibrated<B> {
         Self {
             cache: matches!(
                 profile,
-                Profile::JointTable | Profile::JointProduct | Profile::LengthCache
+                Profile::PooledJoint
+                    | Profile::PooledProduct
+                    | Profile::JointTable
+                    | Profile::JointProduct
+                    | Profile::LengthCache
             )
             .then(|| Box::new(run_length_cache::LengthCache::new())),
             scales: matches!(
                 profile,
                 Profile::TimescaleChain
+                    | Profile::PooledJoint
+                    | Profile::PooledProduct
                     | Profile::JointTable
                     | Profile::JointProduct
                     | Profile::LengthCache
@@ -1807,6 +1825,8 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::PooledJoint,
+            Profile::PooledProduct,
             Profile::JointTable,
             Profile::JointProduct,
             Profile::LengthCache,
