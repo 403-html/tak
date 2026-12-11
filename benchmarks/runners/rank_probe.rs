@@ -185,6 +185,7 @@ struct Window<const N: usize> {
     counts: [u16; 256],
     ring: [u8; N],
     cursor: usize,
+    distinct: usize,
 }
 
 impl<const N: usize> Window<N> {
@@ -193,6 +194,7 @@ impl<const N: usize> Window<N> {
             counts: [0; 256],
             ring: [0; N],
             cursor: 0,
+            distinct: 0,
         }
     }
 
@@ -205,12 +207,25 @@ impl<const N: usize> Window<N> {
         (5.0 + 3.0 * mass / base) / 8.0
     }
 
+    fn discounted(&self, front: usize, ratio: f64) -> f64 {
+        let n = self.cursor.min(N) - usize::from(self.counts[front]);
+        let d = self.distinct - usize::from(self.counts[front] != 0);
+        if n == 0 {
+            1.0
+        } else {
+            (n as f64 * ratio + d as f64) / (n + d) as f64
+        }
+    }
+
     fn observe(&mut self, symbol: u8) {
         let slot = self.cursor % N;
         if self.cursor >= N {
-            self.counts[usize::from(self.ring[slot])] -= 1;
+            let old = &mut self.counts[usize::from(self.ring[slot])];
+            *old -= 1;
+            self.distinct -= usize::from(*old == 0);
         }
         self.ring[slot] = symbol;
+        self.distinct += usize::from(self.counts[usize::from(symbol)] == 0);
         self.counts[usize::from(symbol)] += 1;
         self.cursor += 1;
     }
@@ -227,6 +242,8 @@ struct Timescales {
     trust_loss: [f64; 2],
     simplex: Option<Box<Simplex>>,
     persistence: Option<Box<Persistence>>,
+    discount_short: bool,
+    discount_long: bool,
     events: u64,
 }
 
@@ -295,6 +312,16 @@ impl Bits for Timescales {
             let long = self.long.emission(front, symbol, self.probability);
             // The fixed-trust emissions contain 5/8 base probability.
             let (s, l) = ((8.0 * short - 5.0) / 3.0, (8.0 * long - 5.0) / 3.0);
+            let s = if self.discount_short {
+                self.short.discounted(front, s)
+            } else {
+                s
+            };
+            let l = if self.discount_long {
+                self.long.discounted(front, l)
+            } else {
+                l
+            };
             if let Some(model) = &mut self.simplex {
                 model.observe(front, [1.0, s, l]);
             }
@@ -344,7 +371,10 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
     if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
         return Err("expected one sorted block".into());
     }
-    if matches!(mode, "timescales" | "trust" | "simplex" | "persistence") {
+    if matches!(
+        mode,
+        "timescales" | "trust" | "simplex" | "persistence" | "escape" | "short-escape"
+    ) {
         let score = Timescales {
             short: Window::new(),
             long: Window::new(),
@@ -366,7 +396,9 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     repeated: false,
                 })
             }),
-            simplex: (mode == "simplex").then(|| {
+            discount_short: matches!(mode, "escape" | "short-escape"),
+            discount_long: mode == "escape",
+            simplex: matches!(mode, "simplex" | "escape" | "short-escape").then(|| {
                 Box::new(Simplex {
                     weights: [[PRIOR; 2]; 256],
                     loss: [0.0; 2],
