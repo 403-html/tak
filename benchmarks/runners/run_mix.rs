@@ -64,20 +64,26 @@ fn log2(n: u32) -> i32 {
     }
     y
 }
+/// RFC 0157 integer log odds and inverse, shared with direct prefix prediction.
+pub(super) fn odds_tables() -> (Vec<i32>, Vec<u16>) {
+    let log: Vec<_> = (0..4096u32)
+        .map(|p| log2(p.max(1)) - log2(4096 - p))
+        .collect();
+    let mut i = 1;
+    let inv = (-3072..=3072)
+        .map(|x| {
+            while i < 4095 && log[i] + log[i + 1] < 2 * x {
+                i += 1;
+            }
+            i as u16
+        })
+        .collect();
+    (log, inv)
+}
+
 impl Mix {
     fn new() -> Self {
-        let log: Vec<_> = (0..4096u32)
-            .map(|p| log2(p.max(1)) - log2(4096 - p))
-            .collect();
-        let mut i = 1;
-        let inv = (-3072..=3072)
-            .map(|x| {
-                while i < 4095 && log[i] + log[i + 1] < 2 * x {
-                    i += 1;
-                }
-                i as u16
-            })
-            .collect();
+        let (log, inv) = odds_tables();
         let mut w = [0; N];
         w[0] = 65536;
         Self {

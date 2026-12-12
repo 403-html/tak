@@ -59,3 +59,19 @@ class WideRuns(unittest.TestCase):
             self.out.unlink()
             for name in ("block", "sorted", "code", "piece"):
                 (self.root / name).unlink(missing_ok=True)
+
+
+class PrefixSelection(unittest.TestCase):
+    def test_limit_and_raster_precedence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "anonymous"
+            for length, method in [(1 << 20, b"PFX1"), ((1 << 20) + 1, b"LMJ2"),
+                                   (1_000_000_000, b"LMJ3")]:
+                with patch.object(Path, "stat") as stat, patch.object(
+                    wide.base, "select_profile", return_value=b"LMJ2"
+                ):
+                    stat.return_value.st_size = length
+                    self.assertEqual(wide.select(path, b"AUTO4"), method)
+            path.write_bytes(bytes(range(197)) * 300)
+            self.assertEqual(wide.select(path, b"AUTO4"), b"RBC1")
+            self.assertNotIn(b"AUTO4", wide.base.BLOCK_SIZES)

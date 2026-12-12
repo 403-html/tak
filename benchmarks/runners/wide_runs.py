@@ -29,10 +29,14 @@ def transfer(src, dst, size):
 
 
 def select(source, option):
-    if option not in (b"AUTO3", b"PROD3"):
+    if option not in (b"AUTO3", b"PROD3", b"AUTO4"):
         return option
     if base.select_profile(source) == b"RBC1":
         return b"RBC1"
+    if option == b"AUTO4":
+        if source.stat().st_size <= base.BLOCK_SIZES[b"PFX1"]:
+            return b"PFX1"
+        option = b"AUTO3"
     if source.stat().st_size <= 200_000_000:
         return b"LMJ2" if option == b"AUTO3" else b"LMP2"
     return b"LMJ3" if option == b"AUTO3" else b"LMP3"
