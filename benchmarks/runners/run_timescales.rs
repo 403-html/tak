@@ -130,9 +130,13 @@ impl Timescales {
     pub(super) fn new(profile: Profile) -> Self {
         Self {
             successor: match profile {
-                Profile::ExtendedChain | Profile::ExtendedSmooth => Some(Box::new(
-                    successor::Cache::new(matches!(profile, Profile::ExtendedSmooth), 4096),
-                )),
+                Profile::MixJoint
+                | Profile::MixProduct
+                | Profile::ExtendedChain
+                | Profile::ExtendedSmooth => Some(Box::new(successor::Cache::new(
+                    matches!(profile, Profile::ExtendedSmooth),
+                    4096,
+                ))),
                 Profile::SuccessorChain | Profile::SuccessorSmooth => Some(Box::new(
                     successor::Cache::new(matches!(profile, Profile::SuccessorSmooth), 256),
                 )),
@@ -142,7 +146,9 @@ impl Timescales {
             long: Counts::new(),
             joint: matches!(
                 profile,
-                Profile::ExtendedChain
+                Profile::MixJoint
+                    | Profile::MixProduct
+                    | Profile::ExtendedChain
                     | Profile::ExtendedSmooth
                     | Profile::SuccessorChain
                     | Profile::SuccessorSmooth
@@ -157,7 +163,9 @@ impl Timescales {
                         [Q / 4; 4];
                         if matches!(
                             profile,
-                            Profile::ExtendedChain
+                            Profile::MixJoint
+                                | Profile::MixProduct
+                                | Profile::ExtendedChain
                                 | Profile::ExtendedSmooth
                                 | Profile::SuccessorChain
                                 | Profile::SuccessorSmooth
@@ -170,7 +178,10 @@ impl Timescales {
                         }
                     ],
                     base: [0; 4],
-                    project: matches!(profile, Profile::JointProduct | Profile::PooledProduct),
+                    project: matches!(
+                        profile,
+                        Profile::MixProduct | Profile::JointProduct | Profile::PooledProduct
+                    ),
                 })
             }),
             weights: [Q / 2; 256],

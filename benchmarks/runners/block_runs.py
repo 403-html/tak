@@ -10,6 +10,8 @@ import zlib
 
 REVERSED_PROFILES = (b"RRC1", b"RRS1")
 BLOCK_SIZES = {
+    b"RBC1": 128 << 20,
+    b"LMJ1": 128 << 20, b"LMP1": 128 << 20,
     b"XGC1": 128 << 20, b"XGS1": 128 << 20,
     b"SGC1": 128 << 20, b"SGS1": 128 << 20, b"PJC1": 128 << 20, b"PJP1": 128 << 20, b"JAC1": 128 << 20, b"JAP1": 128 << 20, b"ELS1": 128 << 20, b"ATD1": 128 << 20, b"ATC1": 128 << 20, b"ATS1": 128 << 20,
     b"MSC1": 128 << 20, b"MSS1": 128 << 20,
@@ -72,7 +74,7 @@ def encode(library, runner, source, artifact, scratch, magic=b"TBR1"):
                 data.reverse()
             data_buf = (c.c_uint8 * length).from_buffer(data)
             workspace = (c.c_int32 * length)()
-            primary = library.libsais_bwt(data_buf, data_buf, workspace, length, 0, None)
+            primary = 1 if magic == b"RBC1" else library.libsais_bwt(data_buf, data_buf, workspace, length, 0, None)
             del workspace
             if not 1 <= primary <= length:
                 raise ValueError("BWT failed")
@@ -99,6 +101,8 @@ def decode(library, runner, artifact, restored, scratch, limit):
         block_size = BLOCK_SIZES[magic]
         while remaining:
             length, primary, code_len, crc = BLOCK.unpack(read_exact(source, BLOCK.size))
+            if magic == b"RBC1" and primary != 1:
+                raise ValueError("invalid row marker")
             if (length != min(remaining, block_size) or not 1 <= primary <= length
                     or not 1 <= code_len <= 2 * length + 8):
                 raise ValueError("invalid TBR block")
@@ -110,7 +114,7 @@ def decode(library, runner, artifact, restored, scratch, limit):
                     raise ValueError("oversized decoded block")
             data_buf = (c.c_uint8 * length).from_buffer(data)
             workspace = (c.c_int32 * (length + 1))()
-            if library.libsais_unbwt(data_buf, data_buf, workspace, length, None, primary) != 0:
+            if magic != b"RBC1" and library.libsais_unbwt(data_buf, data_buf, workspace, length, None, primary) != 0:
                 raise ValueError("inverse BWT failed")
             del workspace
             if magic in REVERSED_PROFILES:

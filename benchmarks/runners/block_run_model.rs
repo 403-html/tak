@@ -41,6 +41,9 @@ enum Profile {
     OddsSmooth,
     OddsChain,
     ExtendedChain,
+    MixJoint,
+    Raster,
+    MixProduct,
     ExtendedSmooth,
     SuccessorChain,
     SuccessorSmooth,
@@ -68,6 +71,9 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "RBC1" => Ok(Self::Raster),
+            "LMJ1" => Ok(Self::MixJoint),
+            "LMP1" => Ok(Self::MixProduct),
             "XGC1" => Ok(Self::ExtendedChain),
             "XGS1" => Ok(Self::ExtendedSmooth),
             "SGC1" => Ok(Self::SuccessorChain),
@@ -131,6 +137,9 @@ impl Profile {
             | Self::OddsFixed
             | Self::OddsSmooth
             | Self::TimescaleChain
+            | Self::Raster
+            | Self::MixJoint
+            | Self::MixProduct
             | Self::ExtendedChain
             | Self::ExtendedSmooth
             | Self::SuccessorChain
@@ -188,6 +197,9 @@ impl Profile {
                 | Self::OddsFixed
                 | Self::OddsSmooth
                 | Self::TimescaleChain
+                | Self::Raster
+                | Self::MixJoint
+                | Self::MixProduct
                 | Self::ExtendedChain
                 | Self::ExtendedSmooth
                 | Self::SuccessorChain
@@ -228,6 +240,7 @@ trait Bits {
     fn end_rank(&mut self, _symbol: u8, _length: usize) {}
     #[cfg(disagreement_probe)]
     fn end_length(&mut self, _symbol: u8, _length: usize) {}
+    fn completed(&mut self, _rank: usize, _length: usize, _byte: u8) {}
     fn fine_history(
         &mut self,
         _family: usize,
@@ -462,6 +475,8 @@ impl ContextSwitch {
                     | Profile::OddsChain
                     | Profile::OddsSmooth
                     | Profile::TimescaleChain
+                    | Profile::MixJoint
+                    | Profile::MixProduct
                     | Profile::ExtendedChain
                     | Profile::ExtendedSmooth
                     | Profile::SuccessorChain
@@ -484,6 +499,8 @@ impl ContextSwitch {
                 run_sites: matches!(
                     profile,
                     Profile::TimescaleChain
+                        | Profile::MixJoint
+                        | Profile::MixProduct
                         | Profile::ExtendedChain
                         | Profile::ExtendedSmooth
                         | Profile::SuccessorChain
@@ -628,6 +645,7 @@ impl ContextSwitch {
 
 mod run_alphabet;
 mod run_length_cache;
+mod run_mix;
 mod run_timescales;
 
 struct Calibrated<B> {
@@ -660,7 +678,9 @@ impl<B: Bits> Calibrated<B> {
         Self {
             cache: matches!(
                 profile,
-                Profile::ExtendedChain
+                Profile::MixJoint
+                    | Profile::MixProduct
+                    | Profile::ExtendedChain
                     | Profile::ExtendedSmooth
                     | Profile::SuccessorChain
                     | Profile::SuccessorSmooth
@@ -674,6 +694,8 @@ impl<B: Bits> Calibrated<B> {
             scales: matches!(
                 profile,
                 Profile::TimescaleChain
+                    | Profile::MixJoint
+                    | Profile::MixProduct
                     | Profile::ExtendedChain
                     | Profile::ExtendedSmooth
                     | Profile::SuccessorChain
@@ -711,6 +733,7 @@ impl<B: Bits> Calibrated<B> {
 
 impl<B: Bits> Bits for Calibrated<B> {
     fn context(&mut self, tag: usize, front: u8, older: u8, third: u8, geometry: usize) {
+        self.raw.context(tag, front, older, third, geometry);
         if let Some(model) = &mut self.contexts {
             model.site = [
                 tag,
@@ -1461,9 +1484,12 @@ impl Runs {
 }
 
 fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
-    let mut coder = Calibrated::new(Encoder::new(), profile);
+    if matches!(profile, Profile::Raster) {
+        return run_mix::encode_rows(input);
+    }
+    let mut coder = Calibrated::new(run_mix::Wrapper::new(Encoder::new(), profile), profile);
     encode_runs(input, profile, trace, &mut coder);
-    coder.raw.finish()
+    coder.raw.raw.finish()
 }
 
 fn encode_runs<B: Bits>(
@@ -1532,12 +1558,16 @@ fn encode_runs<B: Bits>(
         if let Some(cache) = &mut coder.cache {
             cache.end(length);
         }
+        coder.raw.completed(rank, length, symbol);
         at += length;
     }
 }
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
-    let mut coder = Calibrated::new(Decoder::new(input), profile);
+    if matches!(profile, Profile::Raster) {
+        return run_mix::decode_rows(input, size);
+    }
+    let mut coder = Calibrated::new(run_mix::Wrapper::new(Decoder::new(input), profile), profile);
     let mut model = Runs::new(profile);
     let mut output = Vec::with_capacity(size);
     while output.len() != size {
@@ -1570,9 +1600,10 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
         if let Some(cache) = &mut coder.cache {
             cache.end(length);
         }
+        coder.raw.completed(rank, length, symbol);
         output.resize(output.len() + length, symbol);
     }
-    if coder.raw.at > input.len() * 8 + 30 {
+    if coder.raw.raw.at > input.len() * 8 + 30 {
         return Err("truncated range stream");
     }
     Ok(output)
@@ -1857,6 +1888,8 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::MixJoint,
+            Profile::MixProduct,
             Profile::ExtendedChain,
             Profile::ExtendedSmooth,
             Profile::SuccessorChain,

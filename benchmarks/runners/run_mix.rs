@@ -1,0 +1,267 @@
+//! RFC 0157. Integer logistic correction of the final zero frequency.
+use super::{Bits, Profile, adapt};
+pub(super) struct Wrapper<B> {
+    pub raw: B,
+    mix: Option<Box<Mix>>,
+}
+impl<B> Wrapper<B> {
+    pub fn new(raw: B, profile: Profile) -> Self {
+        Self {
+            raw,
+            mix: matches!(profile, Profile::MixJoint | Profile::MixProduct)
+                .then(|| Box::new(Mix::new())),
+        }
+    }
+}
+impl<B: Bits> Bits for Wrapper<B> {
+    fn context(&mut self, tag: usize, f: u8, o: u8, t: u8, g: usize) {
+        if let Some(m) = &mut self.mix {
+            m.site = [tag, f as usize, o as usize, t as usize, g];
+        }
+    }
+    fn completed(&mut self, r: usize, l: usize, b: u8) {
+        if let Some(m) = &mut self.mix {
+            m.pos += l;
+            m.last[b as usize] = m.pos;
+            m.length[b as usize] = l;
+            m.history = (m.history << 6)
+                | ((r + 1).ilog2().min(7) as usize * 8 + l.ilog2().min(7) as usize);
+        }
+    }
+    fn bit(&mut self, p: &mut u16, expected: bool) -> bool {
+        let Some(m) = &mut self.mix else {
+            return self.raw.bit(p, expected);
+        };
+        let bit = m.code(&mut self.raw, *p, expected);
+        adapt(p, bit);
+        bit
+    }
+}
+const N: usize = 12;
+struct Mix {
+    site: [usize; 5],
+    pos: usize,
+    last: [usize; 256],
+    length: [usize; 256],
+    history: usize,
+    counts: Vec<[u8; 2]>,
+    weights: Vec<[i32; N]>,
+    log: Vec<i32>,
+    inv: Vec<u16>,
+}
+fn log2(n: u32) -> i32 {
+    let k = n.ilog2();
+    let mut x = (n as u64) << (30 - k);
+    let mut y = k as i32;
+    for _ in 0..8 {
+        x = (x * x) >> 30;
+        y *= 2;
+        if x >= 1 << 31 {
+            x >>= 1;
+            y += 1;
+        }
+    }
+    y
+}
+impl Mix {
+    fn new() -> Self {
+        let log: Vec<_> = (0..4096u32)
+            .map(|p| log2(p.max(1)) - log2(4096 - p))
+            .collect();
+        let mut i = 1;
+        let inv = (-3072..=3072)
+            .map(|x| {
+                while i < 4095 && log[i] + log[i + 1] < 2 * x {
+                    i += 1;
+                }
+                i as u16
+            })
+            .collect();
+        let mut w = [0; N];
+        w[0] = 65536;
+        Self {
+            site: [0; 5],
+            pos: 0,
+            last: [0; 256],
+            length: [0; 256],
+            history: 0,
+            counts: vec![[0; 2]; 1 << 20],
+            weights: vec![w; 32],
+            log,
+            inv,
+        }
+    }
+    fn code(&mut self, raw: &mut impl Bits, p: u16, expected: bool) -> bool {
+        let [tag, f, o, _t, g] = self.site;
+        let h = self.history;
+        let gap = (self.pos - self.last[f] + 1).ilog2() as usize;
+        let l = (self.length[f] + 1).ilog2() as usize;
+        let old = (self.pos - self.last[o] + 1).ilog2() as usize;
+        let keys = [
+            0,
+            f,
+            f * 256 + o,
+            o,
+            g,
+            h & 4095,
+            h & 262143,
+            f * 16 + g,
+            gap * 32 + l,
+            old * 16 + g,
+        ];
+        self.predict(raw, p, expected, tag, keys)
+    }
+    fn predict(
+        &mut self,
+        raw: &mut impl Bits,
+        p: u16,
+        expected: bool,
+        tag: usize,
+        keys: [usize; 10],
+    ) -> bool {
+        let mut x = [0; N];
+        x[0] = self.log[p as usize];
+        x[1] = 256;
+        let mut idx = [0; N - 2];
+        for (i, key) in keys.into_iter().enumerate() {
+            let a = ((tag * 16 + i) as u32).wrapping_mul(0x9e3779b9) ^ (key as u32);
+            let j = (a.wrapping_mul(0x85ebca6b) >> 12) as usize;
+            idx[i] = j;
+            let [a, b] = self.counts[j].map(u32::from);
+            x[i + 2] = self.log[((4096 * a + 1024) / (a + b + 1)) as usize];
+        }
+        let group = (tag / 256) * 8 + (tag % 256).min(7);
+        let w = &mut self.weights[group];
+        let score = w
+            .iter()
+            .zip(x)
+            .map(|(&a, b)| i64::from(a) * i64::from(b))
+            .sum::<i64>();
+        let q = self.inv[((score >> 16) + 3072).clamp(0, 6144) as usize];
+        let bit = raw.bit(&mut { q }, expected);
+        let err = if bit { 0 } else { 4096 } - i32::from(q);
+        for (a, b) in w.iter_mut().zip(x) {
+            *a = (*a + err * b / 16384).clamp(-262144, 262144);
+        }
+        for j in idx {
+            let row = &mut self.counts[j];
+            let i = usize::from(bit);
+            if row[i] == 255 {
+                *row = row.map(|v| v.div_ceil(2));
+            }
+            row[i] += 1;
+            if row[1 - i] > 5 {
+                row[1 - i] = 3 + row[1 - i] / 2;
+            }
+        }
+
+        bit
+    }
+}
+
+fn rows(raw: &mut impl Bits, data: &mut [u8], stride: usize) {
+    let mut m = Mix::new();
+    let mut left = 0usize;
+    for i in 0..data.len() {
+        let window = |d: usize| {
+            let mut v = 0usize;
+            for k in 0..3 {
+                v = (v << 8)
+                    | usize::from(
+                        data.get((i + k).wrapping_sub(d * stride + 1))
+                            .copied()
+                            .unwrap_or(0),
+                    );
+            }
+            v
+        };
+        let (a, b, c) = (window(1), window(2), window(3));
+        let mut byte = 0;
+        for j in (0..8).rev() {
+            let u = a >> (j + 8);
+            let v = b >> (j + 8);
+            let x = (a >> (j + 5)) & 127;
+            let y = (b >> (j + 5)) & 127;
+            let z = (c >> (j + 5)) & 127;
+            let keys = [
+                left & 15,
+                u & 1,
+                (left & 3) * 8 + ((x >> 2) & 7),
+                (left & 7) * 32 + ((x >> 1) & 31),
+                (left & 3) * 64 + ((x >> 2) & 7) * 8 + ((y >> 2) & 7),
+                (left & 7) * 1024 + ((x >> 1) & 31) * 32 + ((y >> 1) & 31),
+                (left & 31) * 128 + x,
+                x * 128 + y,
+                (left & 3) * 512 + ((x >> 2) & 7) * 64 + ((y >> 2) & 7) * 8 + ((z >> 2) & 7),
+                (u & 3) * 16 + (v & 3) * 4 + (left & 3),
+            ];
+            let tag = ((left & 1) * 4 + ((x >> 2) & 3)) * 256;
+            let bit = m.predict(
+                raw,
+                2048,
+                data[i] & (1 << j) != 0,
+                tag % 1024 + tag / 1024,
+                keys,
+            );
+            left = (left << 1) | usize::from(bit);
+            byte = (byte << 1) | u8::from(bit);
+        }
+        data[i] = byte;
+    }
+}
+pub(super) fn encode_rows(input: &[u8]) -> Vec<u8> {
+    let stride = (8..=512usize)
+        .min_by_key(|&d| {
+            (512..input.len())
+                .step_by((input.len() / 8192).max(1))
+                .map(|i| (input[i] ^ input[i - d]).count_ones())
+                .sum::<u32>()
+        })
+        .unwrap_or(8);
+    let mut raw = super::Encoder::new();
+    rows(&mut raw, &mut input.to_vec(), stride);
+    let mut out = (stride as u16).to_le_bytes().to_vec();
+    out.extend(raw.finish());
+    out
+}
+pub(super) fn decode_rows(input: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+    let [lo, hi, rest @ ..] = input else {
+        return Err("missing row stride");
+    };
+    let stride = u16::from_le_bytes([*lo, *hi]) as usize;
+    if !(8..=512).contains(&stride) || rest.is_empty() {
+        return Err("invalid row stream");
+    }
+    let mut raw = super::Decoder::new(rest);
+    let mut out = vec![0; size];
+    rows(&mut raw, &mut out, stride);
+    if raw.at > rest.len() * 8 + 30 {
+        return Err("truncated row stream");
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn spacing_and_limits() {
+        let data: Vec<_> = (0..4096).map(|i| (i % 37) as u8).collect();
+        let mut bytes = encode_rows(&data);
+        assert_eq!(&bytes[..2], &37u16.to_le_bytes());
+        assert_eq!(decode_rows(&bytes, data.len()).unwrap(), data);
+        for bad in [0u16, 7, 513, u16::MAX] {
+            bytes[..2].copy_from_slice(&bad.to_le_bytes());
+            assert!(decode_rows(&bytes, data.len()).is_err());
+        }
+        assert!(decode_rows(&[8, 0], 1).is_err());
+        assert!(decode_rows(&[8, 0, 1], 4096).is_err());
+    }
+    #[test]
+    fn frequency_inverse_is_monotone_and_in_range() {
+        let m = Mix::new();
+        assert_eq!((m.inv[0], m.inv[3072], m.inv[6144]), (1, 2048, 4095));
+        assert!(m.inv.windows(2).all(|p| p[0] <= p[1]));
+        assert!(m.log.windows(2).all(|p| p[0] <= p[1]));
+    }
+}
