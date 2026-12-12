@@ -1,0 +1,5 @@
+# RFC 0155. Measure persistence of local successor counts beyond 256 runs
+
+Some front bytes appear too rarely to estimate a successor distribution in 256 transitions. A longer history could recover evidence for these rare rows but retain stale counts across changes of neighborhood. Freeze a comparison between 256 and 4096 transitions. Keep the 16 and 256 rank windows fixed and evaluate the RFC 0153 pooled immediate and smoothed updates for each horizon. Compare both against a second control that retains the most recent 16 successors of each front, independently of elapsed runs, bounding the number of stored successors at 4096. Use the same conditional backoff and tensor dimensions. A successor outside the short histories still has a rank in the full move-to-front order.
+
+Require a candidate to beat the 256-transition immediate update on all six RFC 0153 panels. Rank passing variants by enwik9 window loss. Use the structured PROJ, graph and ISO JSON panel as a separate transfer check. Require lower pooled loss there too. If neither candidate passes, retain the original limit. The comparison uses ideal losses only.
