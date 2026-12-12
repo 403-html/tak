@@ -129,19 +129,22 @@ pub(super) struct Timescales {
 impl Timescales {
     pub(super) fn new(profile: Profile) -> Self {
         Self {
-            successor: matches!(profile, Profile::SuccessorChain | Profile::SuccessorSmooth).then(
-                || {
-                    Box::new(successor::Cache::new(matches!(
-                        profile,
-                        Profile::SuccessorSmooth
-                    )))
-                },
-            ),
+            successor: match profile {
+                Profile::ExtendedChain | Profile::ExtendedSmooth => Some(Box::new(
+                    successor::Cache::new(matches!(profile, Profile::ExtendedSmooth), 4096),
+                )),
+                Profile::SuccessorChain | Profile::SuccessorSmooth => Some(Box::new(
+                    successor::Cache::new(matches!(profile, Profile::SuccessorSmooth), 256),
+                )),
+                _ => None,
+            },
             short: Counts::new(),
             long: Counts::new(),
             joint: matches!(
                 profile,
-                Profile::SuccessorChain
+                Profile::ExtendedChain
+                    | Profile::ExtendedSmooth
+                    | Profile::SuccessorChain
                     | Profile::SuccessorSmooth
                     | Profile::PooledJoint
                     | Profile::PooledProduct
@@ -154,7 +157,9 @@ impl Timescales {
                         [Q / 4; 4];
                         if matches!(
                             profile,
-                            Profile::SuccessorChain
+                            Profile::ExtendedChain
+                                | Profile::ExtendedSmooth
+                                | Profile::SuccessorChain
                                 | Profile::SuccessorSmooth
                                 | Profile::PooledJoint
                                 | Profile::PooledProduct
@@ -333,6 +338,8 @@ mod tests {
             (Profile::JointTable, 0x784db05664fbe05b),
             (Profile::JointProduct, 0x34534ad6c5b4124a),
             (Profile::PooledJoint, 0xbaeef9e0cd2c1030),
+            (Profile::ExtendedChain, 0x49b74b8fbac1bc03),
+            (Profile::ExtendedSmooth, 0x52e11e1e77451c55),
             (Profile::SuccessorChain, 0x30381aa360d98046),
             (Profile::SuccessorSmooth, 0x16c0d7b445221bcb),
             (Profile::PooledProduct, 0xb3963585a275ca4a),

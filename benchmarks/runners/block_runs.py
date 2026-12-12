@@ -10,6 +10,7 @@ import zlib
 
 REVERSED_PROFILES = (b"RRC1", b"RRS1")
 BLOCK_SIZES = {
+    b"XGC1": 128 << 20, b"XGS1": 128 << 20,
     b"SGC1": 128 << 20, b"SGS1": 128 << 20, b"PJC1": 128 << 20, b"PJP1": 128 << 20, b"JAC1": 128 << 20, b"JAP1": 128 << 20, b"ELS1": 128 << 20, b"ATD1": 128 << 20, b"ATC1": 128 << 20, b"ATS1": 128 << 20,
     b"MSC1": 128 << 20, b"MSS1": 128 << 20,
     b"ALC1": 128 << 20, b"ALS1": 128 << 20,

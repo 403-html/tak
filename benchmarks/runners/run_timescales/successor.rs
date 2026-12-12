@@ -5,7 +5,7 @@ pub(super) struct Cache {
     counts: Vec<u16>,
     totals: [u16; 256],
     diversity: [u16; 256],
-    history: [u16; 256],
+    history: Vec<u16>,
     visits: usize,
     previous: Option<u8>,
     prefix: [u16; 257],
@@ -17,12 +17,12 @@ pub(super) struct Cache {
 }
 
 impl Cache {
-    pub(super) fn new(smooth: bool) -> Self {
+    pub(super) fn new(smooth: bool, capacity: usize) -> Self {
         Self {
             counts: vec![0; 65536],
             totals: [0; 256],
             diversity: [0; 256],
-            history: [0; 256],
+            history: vec![0; capacity],
             visits: 0,
             previous: None,
             prefix: [0; 257],
@@ -47,11 +47,20 @@ impl Cache {
         } else {
             (long * self.trust - Q * self.mass) / (long - self.mass)
         };
-        self.used = used;
+        // Older transitions can predict ranks outside the 256-run alphabet.
+        self.used = if self.history.len() > 256 {
+            order.len()
+        } else {
+            used
+        };
         if self.mass != 0 {
             let row = &self.counts[front * 256..(front + 1) * 256];
-            for (i, &byte) in order[..used].iter().enumerate() {
+            for (i, &byte) in order[..self.used].iter().enumerate() {
                 self.prefix[i + 1] = self.prefix[i] + row[usize::from(byte)];
+                if self.prefix[i + 1] == self.totals[front] {
+                    self.used = i + 1;
+                    break;
+                }
             }
         }
     }
@@ -80,8 +89,8 @@ impl Cache {
         }
         if let Some(front) = self.previous.replace(symbol) {
             let key = u16::from_be_bytes([front, symbol]);
-            let slot = self.visits % 256;
-            if self.visits >= 256 {
+            let slot = self.visits % self.history.len();
+            if self.visits >= self.history.len() {
                 let old = usize::from(self.history[slot]);
                 self.counts[old] -= 1;
                 self.totals[old / 256] -= 1;
@@ -93,5 +102,28 @@ impl Cache {
             self.counts[usize::from(key)] += 1;
             self.visits += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extended_window_keeps_older_successors_until_eviction() {
+        let mut cache = Cache::new(false, 4096);
+        cache.end(0, false, 0);
+        cache.end(255, false, 0);
+        for i in 1..4096 {
+            cache.end(1 + (i % 2) as u8, false, 0);
+        }
+        let order = std::array::from_fn(|i| i as u8);
+        cache.begin(&order, 3, Q / 2);
+        assert_eq!(cache.mass, Q / 8);
+        assert_eq!(cache.frequency(1, 128, 256, 2048), 0);
+        cache.end(0, false, 0);
+        cache.begin(&order, 3, Q / 2);
+        assert_eq!(cache.mass, 0);
+        assert_eq!(cache.frequency(1, 128, 256, 2048), 2048);
     }
 }
