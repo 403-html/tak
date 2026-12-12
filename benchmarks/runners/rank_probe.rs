@@ -438,7 +438,8 @@ struct SuccessorDistribution {
     counts: Vec<u16>,
     totals: [u16; 256],
     distinct: [u16; 256],
-    ring: [usize; 256],
+    ring: Vec<usize>,
+    per_front: Option<[usize; 256]>,
     cursor: usize,
     lanes: [[[f64; 4]; 2]; 3],
     loss: [[f64; 2]; 3],
@@ -468,8 +469,17 @@ impl SuccessorDistribution {
                 update_joint(lane, emission, evidence, lane[2] + lane[3], j == 1);
             }
         }
-        let slot = self.cursor % 256;
-        if self.cursor >= 256 {
+        let (slot, evict) = if let Some(visits) = &mut self.per_front {
+            let at = visits[front];
+            visits[front] += 1;
+            (front * 16 + at % 16, at >= 16)
+        } else {
+            (
+                self.cursor % self.ring.len(),
+                self.cursor >= self.ring.len(),
+            )
+        };
+        if evict {
             let old = self.ring[slot];
             self.counts[old] -= 1;
             self.totals[old / 256] -= 1;
@@ -764,6 +774,8 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             | "recency"
             | "successor-distribution"
             | "successor-gate"
+            | "horizon"
+            | "per-front"
     ) {
         let score = Timescales {
             short: Window::new(),
@@ -786,25 +798,36 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     repeated: false,
                 })
             }),
-            successor_distribution: matches!(mode, "successor-distribution" | "successor-gate")
-                .then(|| {
-                    Box::new(SuccessorDistribution {
-                        gate: (mode == "successor-gate").then(|| {
-                            Box::new(SuccessorGate {
-                                weights: [[0.5; 256]; 4],
-                                lanes: [[0.25; 4]; 4],
-                                loss: [0.0; 4],
-                            })
-                        }),
-                        counts: vec![0; 65536],
-                        totals: [0; 256],
-                        distinct: [0; 256],
-                        ring: [0; 256],
-                        cursor: 0,
-                        lanes: [[[0.25; 4]; 2]; 3],
-                        loss: [[0.0; 2]; 3],
-                    })
-                }),
+            successor_distribution: matches!(
+                mode,
+                "successor-distribution" | "successor-gate" | "horizon" | "per-front"
+            )
+            .then(|| {
+                Box::new(SuccessorDistribution {
+                    gate: (mode != "successor-distribution").then(|| {
+                        Box::new(SuccessorGate {
+                            weights: [[0.5; 256]; 4],
+                            lanes: [[0.25; 4]; 4],
+                            loss: [0.0; 4],
+                        })
+                    }),
+                    counts: vec![0; 65536],
+                    totals: [0; 256],
+                    distinct: [0; 256],
+                    ring: vec![
+                        0;
+                        if matches!(mode, "horizon" | "per-front") {
+                            4096
+                        } else {
+                            256
+                        }
+                    ],
+                    per_front: (mode == "per-front").then_some([0; 256]),
+                    cursor: 0,
+                    lanes: [[[0.25; 4]; 2]; 3],
+                    loss: [[0.0; 2]; 3],
+                })
+            }),
             recency: (mode == "recency").then_some(Recency {
                 lanes: [[[0.25; 4]; 2]; 4],
                 loss: [[0.0; 2]; 4],
@@ -819,7 +842,13 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
             }),
             joint: matches!(
                 mode,
-                "joint" | "sharing" | "recency" | "successor-distribution" | "successor-gate"
+                "joint"
+                    | "sharing"
+                    | "recency"
+                    | "successor-distribution"
+                    | "successor-gate"
+                    | "horizon"
+                    | "per-front"
             )
             .then(|| {
                 Box::new(Joint {
@@ -837,6 +866,8 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     | "recency"
                     | "successor-distribution"
                     | "successor-gate"
+                    | "horizon"
+                    | "per-front"
             ),
             discount_long: mode == "escape",
             simplex: matches!(mode, "simplex" | "escape" | "short-escape").then(|| {
