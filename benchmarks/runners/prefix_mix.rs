@@ -1,6 +1,8 @@
 //! RFC 0163. Small-file bit contexts.
-use super::{Bits, Decoder, Encoder, run_mix::log2};
+use super::{Bits, Decoder, Encoder, run_mix::odds_tables};
 
+// Each context contributes log odds and a sign for pure counts.
+// The other inputs are a bias and two match features.
 const K: usize = 20;
 const N: usize = K * 2 + 3;
 #[derive(Clone, Copy, Default)]
@@ -19,6 +21,7 @@ fn lookup(table: &mut [Tree], key: u32) -> usize {
     let mask = table.len() - 1;
     let i = key as usize & mask;
     let tag = (key.rotate_left(2) as u16 ^ (key >> 16) as u16) | 1;
+    // A group of four adjacent entries shares a replacement policy.
     let mut best = i;
     let mut min = usize::MAX;
     for j in [i, i ^ 1, i ^ 2, i ^ 3] {
@@ -45,18 +48,7 @@ fn lookup(table: &mut [Tree], key: u32) -> usize {
 }
 
 fn process(raw: &mut impl Bits, data: &mut [u8]) {
-    let log: Vec<_> = (0..4096u32)
-        .map(|p| log2(p.max(1)) - log2(4096 - p))
-        .collect();
-    let mut i = 1;
-    let inv: Vec<_> = (-3072..=3072)
-        .map(|x| {
-            while i < 4095 && log[i] + log[i + 1] < 2 * x {
-                i += 1;
-            }
-            i as u16
-        })
-        .collect();
+    let (log, inv) = odds_tables();
     let mut table =
         vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(1 << 15, 1 << 22)];
     let mut weights = vec![[0i32; N]; 1024];
@@ -113,10 +105,12 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
             }
         }
         matches[slot] = pos;
+        // Only the already restored prefix can supply a candidate byte.
         let mut active = length >= 4;
         let candidate = if active { data[copy] } else { 0 };
         let mut prefix = 1usize;
         for shift in (0..8).rev() {
+            // A 15-node tree covers the next four binary decisions.
             if shift == 7 || shift == 3 {
                 for (i, key) in keys.iter().enumerate() {
                     slots[i] = lookup(
@@ -128,11 +122,8 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
                     );
                 }
             }
-            let j = if shift >= 4 {
-                prefix - 1
-            } else {
-                (1 << (3 - shift)) + (prefix & ((1 << (3 - shift)) - 1)) - 1
-            };
+            let level = 1 << (3 - shift % 4);
+            let j = level - 1 + (prefix & (level - 1));
             let mut x = [0i32; N];
             x[0] = 256;
             let mut depth = 0;
@@ -230,4 +221,32 @@ pub(super) fn decode(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> 
         return Err("truncated prefix payload");
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn published_prefix_payload() {
+        let payload = [
+            0x54, 0x41, 0x1a, 0x64, 0xac, 0x46, 0x14, 0x80, 0x73, 0xb9, 0x28, 0x21, 0x1f, 0xa6,
+            0xf3, 0x6e, 0xb7, 0x63, 0xd0,
+        ];
+        let source = b"TAK mix. TAK mix.\0\xff";
+        assert_eq!(decode(&payload, source.len()).unwrap(), source);
+        assert!(decode(&payload[..8], source.len()).is_err());
+    }
+    #[test]
+    fn copy_overlap_and_hash_replacement() {
+        let mut data = b"ab".repeat(8192);
+        data.extend((0..65536).map(|i| hash(i) as u8));
+        assert_eq!(decode(&encode(&data), data.len()).unwrap(), data);
+        let mut table = [Tree::default(); 4];
+        for i in 1..=4 {
+            let j = lookup(&mut table, i << 17);
+            table[j].counts[0] = [i as u8, 1];
+        }
+        let new = lookup(&mut table, 15 << 16);
+        assert_eq!(table[new].counts[0], [0, 0]);
+    }
 }
