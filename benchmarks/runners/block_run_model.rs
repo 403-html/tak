@@ -41,6 +41,7 @@ enum Profile {
     OddsSmooth,
     OddsChain,
     ExtendedChain,
+    Prefix,
     WideJoint,
     WideProduct,
     MixJoint,
@@ -75,6 +76,7 @@ impl Profile {
             "TCS9" => Ok(Self::OddsSmooth),
             "RBC1" => Ok(Self::Raster),
             "LMP2" => Ok(Self::WideProduct),
+            "PFX1" => Ok(Self::Prefix),
             "LMJ2" => Ok(Self::WideJoint),
             "LMJ1" => Ok(Self::MixJoint),
             "LMP1" => Ok(Self::MixProduct),
@@ -176,6 +178,9 @@ impl Profile {
     }
 
     fn max_block(self) -> usize {
+        if matches!(self, Self::Prefix) {
+            return 1 << 20;
+        }
         if matches!(self, Self::WideJoint | Self::WideProduct) {
             return 200_000_000;
         }
@@ -658,6 +663,7 @@ impl ContextSwitch {
     }
 }
 
+mod prefix_mix;
 mod run_alphabet;
 mod run_length_cache;
 mod run_mix;
@@ -1499,6 +1505,9 @@ impl Runs {
 }
 
 fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
+    if matches!(profile, Profile::Prefix) {
+        return prefix_mix::encode(input);
+    }
     let profile = profile.predictor();
     if matches!(profile, Profile::Raster) {
         return run_mix::encode_rows(input);
@@ -1580,6 +1589,9 @@ fn encode_runs<B: Bits>(
 }
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
+    if matches!(profile, Profile::Prefix) {
+        return prefix_mix::decode(input, size);
+    }
     let profile = profile.predictor();
     if matches!(profile, Profile::Raster) {
         return run_mix::decode_rows(input, size);

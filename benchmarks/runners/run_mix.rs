@@ -50,7 +50,7 @@ struct Mix {
     inv: Vec<u16>,
 }
 /// Eight fractional bits from normalized repeated squaring.
-fn log2(n: u32) -> i32 {
+pub(super) fn log2(n: u32) -> i32 {
     let k = n.ilog2();
     let mut x = (n as u64) << (30 - k);
     let mut y = k as i32;
