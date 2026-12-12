@@ -46,3 +46,7 @@ Let d be the largest i+1 among nonempty pairs for i below nine, or zero. Select 
 Sum all four dot products in signed 64 bits. Divide by 65536 rounding down and clamp to ±3072. Invert per RFC 0157 to obtain zero frequency q. Decode the next bit with the existing 32-bit binary arithmetic coder. Apply the RFC 0157 weight update independently to all four rows with the same error and vector. Each component has magnitude at most 3072 and each weight at most 262144. The summed products fit signed 64 bits and error times component fits signed 32 bits.
 
 The reference encoder produced payload 54411a64ac46148073b928211fa6f36eb763d0 for the 19 bytes of ASCII “TAK mix. TAK mix.” followed by 00 ff in hexadecimal. This is a decoder regression vector.
+
+## Decision
+
+Retain AUTO4 for research. It passed M2c with exact restoration on both corpora. [Measurements](../../research/experiments/2026-12-12-prefix-experts.md)

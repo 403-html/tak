@@ -38,7 +38,7 @@ restored every byte exactly. Measured compressors are ordered by enwik9 size, sm
 | M2f · Kanzi TPAQX | 731,722 | 161,713,452 |
 | M2e · libbsc / bsc | 805,814 | 164,205,798 |
 | M2d · ZPAQ method 5 | 718,255 | 168,590,741 |
-| **TAK** | **777,579** | **168,732,554** |
+| **TAK** | **677,023** | **168,732,554** |
 | M2c · lrzip + ZPAQ | 730,326 | 169,690,184 |
 | M2b · bzip3 | 802,791 | 169,990,721 |
 | M2a · 7-Zip PPMd | 782,131 | 178,828,757 |
@@ -50,19 +50,18 @@ restored every byte exactly. Measured compressors are ordered by enwik9 size, sm
 | M3a · PAQ8PX | Unmeasured | Unmeasured |
 | Raw input (uncompressed) | 3,251,493 | 1,000,000,000 |
 
-M2a–M2g and M3a require smaller verified artifacts on **both** Calgary and enwik9. **M2b reached.** AUTO3 beat bzip3 by 25,199 bytes on Calgary and 1,258,167 on enwik9. Unmeasured cells await a higher-memory run. [Checkpoint profiles, availability, RAM and timings](benchmarks/reports/2026-12-03-general-purpose-checkpoints.md)
+M2a–M2g and M3a require smaller verified artifacts on **both** Calgary and enwik9. **M2c reached.** AUTO4 beat lrzip + ZPAQ by 53,303 bytes on Calgary and 957,630 on enwik9. Unmeasured cells await a higher-memory run. [Checkpoint profiles, availability, RAM and timings](benchmarks/reports/2026-12-03-general-purpose-checkpoints.md)
 
-- **Calgary.** TAK uses 108,137 fewer bytes than single-threaded xz -9.
-  The table uses the smallest verified artifact per file. AUTO3 used 13 more bytes.
-  Selected encodes ran at 0.971 MB/s with 18,116 KiB peak RSS.
-  Recorded decode times give 0.895 MB/s with 17,984 KiB peak RSS.
-  [Calgary report](research/experiments/2026-12-12-run-mixture.md)
+- **Calgary.** AUTO4 used 208,693 fewer bytes than single-threaded xz -9.
+  Across five measured rounds, encoding ran at 0.240 MB/s with 138,272 KiB peak RSS.
+  Decoding with byte comparison ran at 0.231 MB/s with 137,512 KiB peak RSS.
+  [Calgary report](research/experiments/2026-12-12-prefix-experts.md)
 - **enwik9.** TAK uses 66,596,385 fewer bytes than Zstandard -19.
   It is 44,638,346 bytes below `xz -9 -T1`, 30,702,982 bytes below tuned xz,
-  and 28,267,446 bytes below M2. On a shared host, AUTO3 encoded at 1.242 MB/s with
-  958,500 KiB peak RSS. Decode with byte comparison ran
-  at 1.177 MB/s with 880,928 KiB peak RSS.
-  [enwik9 report](research/experiments/2026-12-12-compact-inverse.md) · [xz reference runs](research/experiments/2026-12-01-enwik9-xz-references.md)
+  and 28,267,446 bytes below M2. On a shared host, AUTO4 encoded at 1.406 MB/s with
+  958,496 KiB peak RSS. Decode with byte comparison ran
+  at 1.283 MB/s with 880,804 KiB peak RSS.
+  [enwik9 report](research/experiments/2026-12-12-prefix-experts.md) · [xz reference runs](research/experiments/2026-12-01-enwik9-xz-references.md)
 
 ## Research and development
 
