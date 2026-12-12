@@ -40,6 +40,14 @@ enum Profile {
     OddsDirect,
     OddsSmooth,
     OddsChain,
+    ExtendedChain,
+    ExtendedSmooth,
+    SuccessorChain,
+    SuccessorSmooth,
+    PooledJoint,
+    PooledProduct,
+    JointTable,
+    JointProduct,
     LengthCache,
     TrustDiscount,
     TrustChain,
@@ -60,6 +68,14 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "XGC1" => Ok(Self::ExtendedChain),
+            "XGS1" => Ok(Self::ExtendedSmooth),
+            "SGC1" => Ok(Self::SuccessorChain),
+            "SGS1" => Ok(Self::SuccessorSmooth),
+            "PJC1" => Ok(Self::PooledJoint),
+            "PJP1" => Ok(Self::PooledProduct),
+            "JAC1" => Ok(Self::JointTable),
+            "JAP1" => Ok(Self::JointProduct),
             "ELS1" => Ok(Self::LengthCache),
             "ATD1" => Ok(Self::TrustDiscount),
             "ATC1" => Ok(Self::TrustChain),
@@ -115,6 +131,14 @@ impl Profile {
             | Self::OddsFixed
             | Self::OddsSmooth
             | Self::TimescaleChain
+            | Self::ExtendedChain
+            | Self::ExtendedSmooth
+            | Self::SuccessorChain
+            | Self::SuccessorSmooth
+            | Self::PooledJoint
+            | Self::PooledProduct
+            | Self::JointTable
+            | Self::JointProduct
             | Self::LengthCache
             | Self::TrustDiscount
             | Self::TrustChain
@@ -164,6 +188,14 @@ impl Profile {
                 | Self::OddsFixed
                 | Self::OddsSmooth
                 | Self::TimescaleChain
+                | Self::ExtendedChain
+                | Self::ExtendedSmooth
+                | Self::SuccessorChain
+                | Self::SuccessorSmooth
+                | Self::PooledJoint
+                | Self::PooledProduct
+                | Self::JointTable
+                | Self::JointProduct
                 | Self::LengthCache
                 | Self::TrustDiscount
                 | Self::TrustChain
@@ -430,6 +462,14 @@ impl ContextSwitch {
                     | Profile::OddsChain
                     | Profile::OddsSmooth
                     | Profile::TimescaleChain
+                    | Profile::ExtendedChain
+                    | Profile::ExtendedSmooth
+                    | Profile::SuccessorChain
+                    | Profile::SuccessorSmooth
+                    | Profile::PooledJoint
+                    | Profile::PooledProduct
+                    | Profile::JointTable
+                    | Profile::JointProduct
                     | Profile::LengthCache
                     | Profile::TrustDiscount
                     | Profile::TrustChain
@@ -444,6 +484,14 @@ impl ContextSwitch {
                 run_sites: matches!(
                     profile,
                     Profile::TimescaleChain
+                        | Profile::ExtendedChain
+                        | Profile::ExtendedSmooth
+                        | Profile::SuccessorChain
+                        | Profile::SuccessorSmooth
+                        | Profile::PooledJoint
+                        | Profile::PooledProduct
+                        | Profile::JointTable
+                        | Profile::JointProduct
                         | Profile::LengthCache
                         | Profile::TrustDiscount
                         | Profile::TrustChain
@@ -610,11 +658,30 @@ impl<B: Bits> Calibrated<B> {
             )
         });
         Self {
-            cache: matches!(profile, Profile::LengthCache)
-                .then(|| Box::new(run_length_cache::LengthCache::new())),
+            cache: matches!(
+                profile,
+                Profile::ExtendedChain
+                    | Profile::ExtendedSmooth
+                    | Profile::SuccessorChain
+                    | Profile::SuccessorSmooth
+                    | Profile::PooledJoint
+                    | Profile::PooledProduct
+                    | Profile::JointTable
+                    | Profile::JointProduct
+                    | Profile::LengthCache
+            )
+            .then(|| Box::new(run_length_cache::LengthCache::new())),
             scales: matches!(
                 profile,
                 Profile::TimescaleChain
+                    | Profile::ExtendedChain
+                    | Profile::ExtendedSmooth
+                    | Profile::SuccessorChain
+                    | Profile::SuccessorSmooth
+                    | Profile::PooledJoint
+                    | Profile::PooledProduct
+                    | Profile::JointTable
+                    | Profile::JointProduct
                     | Profile::LengthCache
                     | Profile::TrustDiscount
                     | Profile::TrustChain
@@ -1790,6 +1857,14 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::ExtendedChain,
+            Profile::ExtendedSmooth,
+            Profile::SuccessorChain,
+            Profile::SuccessorSmooth,
+            Profile::PooledJoint,
+            Profile::PooledProduct,
+            Profile::JointTable,
+            Profile::JointProduct,
             Profile::LengthCache,
             Profile::TrustDiscount,
             Profile::TrustChain,

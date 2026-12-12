@@ -186,6 +186,7 @@ struct Window<const N: usize> {
     ring: [u8; N],
     cursor: usize,
     distinct: usize,
+    stamps: [u64; 256],
 }
 
 impl<const N: usize> Window<N> {
@@ -195,6 +196,7 @@ impl<const N: usize> Window<N> {
             ring: [0; N],
             cursor: 0,
             distinct: 0,
+            stamps: [0; 256],
         }
     }
 
@@ -205,6 +207,18 @@ impl<const N: usize> Window<N> {
         }
         let mass = f64::from(self.counts[usize::from(symbol)]) / eligible as f64;
         (5.0 + 3.0 * mass / base) / 8.0
+    }
+
+    fn linear(&self, front: usize, symbol: u8, base: f64) -> f64 {
+        let m = self.cursor.min(N) as u64;
+        let offset = self.cursor as u64 - m;
+        let weight = |s| self.stamps[s] - offset * u64::from(self.counts[s]);
+        let eligible = m * (m + 1) / 2 - weight(front);
+        if eligible == 0 {
+            1.0
+        } else {
+            weight(usize::from(symbol)) as f64 / (eligible as f64 * base)
+        }
     }
 
     fn discounted(&self, front: usize, ratio: f64) -> f64 {
@@ -221,9 +235,11 @@ impl<const N: usize> Window<N> {
         let slot = self.cursor % N;
         if self.cursor >= N {
             let old = &mut self.counts[usize::from(self.ring[slot])];
+            self.stamps[usize::from(self.ring[slot])] -= (self.cursor - N + 1) as u64;
             *old -= 1;
             self.distinct -= usize::from(*old == 0);
         }
+        self.stamps[usize::from(symbol)] += (self.cursor + 1) as u64;
         self.ring[slot] = symbol;
         self.distinct += usize::from(self.counts[usize::from(symbol)] == 0);
         self.counts[usize::from(symbol)] += 1;
@@ -243,6 +259,9 @@ struct Timescales {
     simplex: Option<Box<Simplex>>,
     persistence: Option<Box<Persistence>>,
     joint: Option<Box<Joint>>,
+    sharing: Option<Box<Sharing>>,
+    recency: Option<Recency>,
+    successor_distribution: Option<Box<SuccessorDistribution>>,
     discount_short: bool,
     discount_long: bool,
     events: u64,
@@ -283,38 +302,194 @@ impl Joint {
             let old_hot = lane[2] + lane[3];
             let evidence: f64 = lane.iter().zip(emission).map(|(p, e)| p * e).sum();
             self.loss[i] -= evidence.log2();
-            for (p, e) in lane.iter_mut().zip(emission) {
-                *p *= e / evidence;
-            }
-            if i == 0 && (lane[0] * lane[3] - lane[1] * lane[2]).abs() > 0.000001 {
+            if update_joint(lane, emission, evidence, old_hot, i == 0) {
                 self.dependent += 1;
             }
-            for axis in [1, 2] {
-                let prior = *lane;
-                for (j, p) in lane.iter_mut().enumerate() {
-                    *p = (511.0 * prior[j] + prior[j ^ axis]) / 512.0;
-                }
+        }
+    }
+}
+
+fn update_joint(
+    lane: &mut [f64; 4],
+    emission: [f64; 4],
+    evidence: f64,
+    old_hot: f64,
+    project: bool,
+) -> bool {
+    let mut dependent = false;
+    for (p, e) in lane.iter_mut().zip(emission) {
+        *p *= e / evidence;
+    }
+    if project && (lane[0] * lane[3] - lane[1] * lane[2]).abs() > 0.000001 {
+        dependent = true;
+    }
+    for axis in [1, 2] {
+        let prior = *lane;
+        for (j, p) in lane.iter_mut().enumerate() {
+            *p = (511.0 * prior[j] + prior[j ^ axis]) / 512.0;
+        }
+    }
+    let hot = lane[2] + lane[3];
+    let long = lane[1] + lane[3];
+    let target = (31.0 * old_hot + hot) / 32.0;
+    if project {
+        *lane = [
+            (1.0 - target) * (1.0 - long),
+            (1.0 - target) * long,
+            target * (1.0 - long),
+            target * long,
+        ];
+    } else {
+        let donor = if hot > target { 2 } else { 0 };
+        let fraction = (hot - target).abs() / if donor == 2 { hot } else { 1.0 - hot };
+        for column in 0..2 {
+            let change = lane[donor + column] * fraction;
+            lane[donor + column] -= change;
+            lane[(2 - donor) + column] += change;
+        }
+    }
+    dependent
+}
+
+struct Sharing {
+    locals: [[[f64; 4]; 256]; 4],
+    recent: [[[f64; 4]; 64]; 4],
+    cursor: usize,
+    loss: [f64; 4],
+}
+
+impl Sharing {
+    fn observe(&mut self, front: usize, s: f64, l: f64) {
+        let emission = [1.0, 1.0, 0.25 + 0.75 * s, 0.25 + 0.75 * l];
+        for i in 0..4 {
+            let lag = if i == 2 { 64 } else { 1 };
+            let shared = self.recent[i][(self.cursor + 64 - lag) % 64];
+            let lane = &mut self.locals[i][front];
+            for (p, q) in lane.iter_mut().zip(shared) {
+                *p = if i == 1 { q } else { 0.75 * *p + 0.25 * q };
             }
-            let hot = lane[2] + lane[3];
-            let long = lane[1] + lane[3];
-            let target = (31.0 * old_hot + hot) / 32.0;
-            if i == 0 {
-                *lane = [
-                    (1.0 - target) * (1.0 - long),
-                    (1.0 - target) * long,
-                    target * (1.0 - long),
-                    target * long,
-                ];
-            } else {
-                let donor = if hot > target { 2 } else { 0 };
-                let fraction = (hot - target).abs() / if donor == 2 { hot } else { 1.0 - hot };
-                for column in 0..2 {
-                    let change = lane[donor + column] * fraction;
-                    lane[donor + column] -= change;
-                    lane[(2 - donor) + column] += change;
-                }
+            let evidence: f64 = lane.iter().zip(emission).map(|(p, e)| p * e).sum();
+            self.loss[i] -= evidence.log2();
+            update_joint(lane, emission, evidence, lane[2] + lane[3], i == 3);
+            self.recent[i][self.cursor % 64] = *lane;
+        }
+        self.cursor += 1;
+    }
+}
+
+struct Recency {
+    lanes: [[[f64; 4]; 2]; 4],
+    loss: [[f64; 2]; 4],
+}
+
+impl Recency {
+    fn observe(&mut self, short: [f64; 2], long: [f64; 2]) {
+        for i in 0..4 {
+            let emission = [
+                1.0,
+                1.0,
+                0.25 + 0.75 * short[i & 1],
+                0.25 + 0.75 * long[i / 2],
+            ];
+            for (j, lane) in self.lanes[i].iter_mut().enumerate() {
+                let evidence: f64 = lane.iter().zip(emission).map(|(p, e)| p * e).sum();
+                self.loss[i][j] -= evidence.log2();
+                update_joint(lane, emission, evidence, lane[2] + lane[3], j == 1);
             }
         }
+    }
+}
+
+struct SuccessorGate {
+    weights: [[f64; 256]; 4],
+    lanes: [[f64; 4]; 4],
+    loss: [f64; 4],
+}
+
+impl SuccessorGate {
+    fn observe(&mut self, front: usize, short: f64, long: f64, conditional: f64) {
+        for i in 0..4 {
+            let z = &mut self.weights[i][if i < 2 { front } else { 0 }];
+            let lane = &mut self.lanes[i];
+            let fixed = lane[0] + lane[1] + lane[2] * (0.25 + 0.75 * short) + 0.25 * lane[3];
+            let conditional_evidence = fixed + 0.75 * lane[3] * conditional;
+            let mixed = (1.0 - *z) * long + *z * conditional;
+            let evidence = fixed + 0.75 * lane[3] * mixed;
+            self.loss[i] -= evidence.log2();
+            let next = (1.0 + 510.0 * *z * conditional_evidence / evidence) / 512.0;
+            *z = if i % 2 == 0 {
+                next
+            } else {
+                (31.0 * *z + next) / 32.0
+            };
+            update_joint(
+                lane,
+                [1.0, 1.0, 0.25 + 0.75 * short, 0.25 + 0.75 * mixed],
+                evidence,
+                lane[2] + lane[3],
+                false,
+            );
+        }
+    }
+}
+
+struct SuccessorDistribution {
+    gate: Option<Box<SuccessorGate>>,
+    counts: Vec<u16>,
+    totals: [u16; 256],
+    distinct: [u16; 256],
+    ring: Vec<usize>,
+    per_front: Option<[usize; 256]>,
+    cursor: usize,
+    lanes: [[[f64; 4]; 2]; 3],
+    loss: [[f64; 2]; 3],
+}
+
+impl SuccessorDistribution {
+    fn observe(&mut self, front: usize, symbol: u8, base: f64, short: f64, long: f64) {
+        let key = front * 256 + usize::from(symbol);
+        let n = f64::from(self.totals[front]);
+        let d = f64::from(self.distinct[front]);
+        let conditional = if n == 0.0 {
+            long
+        } else {
+            (f64::from(self.counts[key]) / base + d * long) / (n + d)
+        };
+        if let Some(gate) = &mut self.gate {
+            gate.observe(front, short, long, conditional);
+        }
+        for (i, ratio) in [long, conditional, (conditional + long) / 2.0]
+            .into_iter()
+            .enumerate()
+        {
+            let emission = [1.0, 1.0, 0.25 + 0.75 * short, 0.25 + 0.75 * ratio];
+            for (j, lane) in self.lanes[i].iter_mut().enumerate() {
+                let evidence: f64 = lane.iter().zip(emission).map(|(p, e)| p * e).sum();
+                self.loss[i][j] -= evidence.log2();
+                update_joint(lane, emission, evidence, lane[2] + lane[3], j == 1);
+            }
+        }
+        let (slot, evict) = if let Some(visits) = &mut self.per_front {
+            let at = visits[front];
+            visits[front] += 1;
+            (front * 16 + at % 16, at >= 16)
+        } else {
+            (
+                self.cursor % self.ring.len(),
+                self.cursor >= self.ring.len(),
+            )
+        };
+        if evict {
+            let old = self.ring[slot];
+            self.counts[old] -= 1;
+            self.totals[old / 256] -= 1;
+            self.distinct[old / 256] -= u16::from(self.counts[old] == 0);
+        }
+        self.ring[slot] = key;
+        self.distinct[front] += u16::from(self.counts[key] == 0);
+        self.counts[key] += 1;
+        self.totals[front] += 1;
+        self.cursor += 1;
     }
 }
 
@@ -371,6 +546,22 @@ impl Bits for Timescales {
             } else {
                 l
             };
+            if let Some(model) = &mut self.successor_distribution {
+                model.observe(front, symbol, self.probability, s, l);
+            }
+            if let Some(model) = &mut self.recency {
+                model.observe(
+                    [
+                        s,
+                        self.short
+                            .discounted(front, self.short.linear(front, symbol, self.probability)),
+                    ],
+                    [l, self.long.linear(front, symbol, self.probability)],
+                );
+            }
+            if let Some(model) = &mut self.sharing {
+                model.observe(front, s, l);
+            }
             if let Some(model) = &mut self.joint {
                 model.observe(front, s, l);
             }
@@ -416,6 +607,45 @@ impl Bits for Timescales {
         }
         self.short.observe(symbol);
         self.long.observe(symbol);
+    }
+}
+
+struct MagnitudeRegime {
+    prior: [f64; 3],
+    weights: [f64; 3],
+    loss: [f64; 3],
+    remaining: usize,
+    cap: usize,
+    runs: u64,
+}
+
+impl Bits for MagnitudeRegime {
+    fn end_rank(&mut self, _: u8, _: usize) {
+        self.remaining = self.cap;
+        self.weights = self.prior;
+    }
+    fn bit(&mut self, p: &mut u16, bit: bool) -> bool {
+        if self.remaining > 0 {
+            let base = f64::from(*p) / 4096.0;
+            let short = 2.0 * base / (1.0 + base);
+            let long = base / (2.0 - base);
+            let obs = |x| if bit { 1.0 - x } else { x };
+            for (i, w) in self.weights.iter_mut().enumerate() {
+                let prob = *w * obs(short) + (1.0 - *w) * obs(long);
+                self.loss[i] -= (prob / obs(base)).log2();
+                *w = *w * obs(short) / prob;
+            }
+            self.remaining = if bit { self.remaining - 1 } else { 0 };
+        }
+        adapt(p, bit);
+        bit
+    }
+    fn end_length(&mut self, _: u8, _: usize) {
+        self.remaining = 0;
+        let transition = |w| (1.0 + 510.0 * w) / 512.0;
+        self.prior[0] = transition(self.weights[0]);
+        self.prior[2] = (31.0 * self.prior[2] + transition(self.weights[2])) / 32.0;
+        self.runs += 1;
     }
 }
 
@@ -488,6 +718,25 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
     if std::fs::metadata(path)?.len() > MAX_BLOCK as u64 {
         return Err("expected one sorted block".into());
     }
+    if mode == "magnitude-regime" {
+        let profile = Profile::PooledJoint;
+        let score = MagnitudeRegime {
+            prior: [0.5; 3],
+            weights: [0.5; 3],
+            loss: [0.0; 3],
+            remaining: 0,
+            cap: super::Runs::new(profile).length_cap,
+            runs: 0,
+        };
+        let mut coder = Calibrated::new(score, profile);
+        encode_runs(&std::fs::read(path)?, profile, None, &mut coder);
+        print!("{mode}\t{}", coder.raw.runs);
+        for bits in coder.raw.loss {
+            print!("\t{bits:.9}");
+        }
+        println!();
+        return Ok(());
+    }
     if mode == "exact-length" {
         let score = LengthProbe {
             lanes: Box::new(
@@ -514,7 +763,19 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
     }
     if matches!(
         mode,
-        "timescales" | "trust" | "simplex" | "persistence" | "escape" | "short-escape" | "joint"
+        "timescales"
+            | "trust"
+            | "simplex"
+            | "persistence"
+            | "escape"
+            | "short-escape"
+            | "joint"
+            | "sharing"
+            | "recency"
+            | "successor-distribution"
+            | "successor-gate"
+            | "horizon"
+            | "per-front"
     ) {
         let score = Timescales {
             short: Window::new(),
@@ -537,14 +798,77 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                     repeated: false,
                 })
             }),
-            joint: (mode == "joint").then(|| {
+            successor_distribution: matches!(
+                mode,
+                "successor-distribution" | "successor-gate" | "horizon" | "per-front"
+            )
+            .then(|| {
+                Box::new(SuccessorDistribution {
+                    gate: (mode != "successor-distribution").then(|| {
+                        Box::new(SuccessorGate {
+                            weights: [[0.5; 256]; 4],
+                            lanes: [[0.25; 4]; 4],
+                            loss: [0.0; 4],
+                        })
+                    }),
+                    counts: vec![0; 65536],
+                    totals: [0; 256],
+                    distinct: [0; 256],
+                    ring: vec![
+                        0;
+                        if matches!(mode, "horizon" | "per-front") {
+                            4096
+                        } else {
+                            256
+                        }
+                    ],
+                    per_front: (mode == "per-front").then_some([0; 256]),
+                    cursor: 0,
+                    lanes: [[[0.25; 4]; 2]; 3],
+                    loss: [[0.0; 2]; 3],
+                })
+            }),
+            recency: (mode == "recency").then_some(Recency {
+                lanes: [[[0.25; 4]; 2]; 4],
+                loss: [[0.0; 2]; 4],
+            }),
+            sharing: (mode == "sharing").then(|| {
+                Box::new(Sharing {
+                    locals: [[[0.25; 4]; 256]; 4],
+                    recent: [[[0.25; 4]; 64]; 4],
+                    cursor: 0,
+                    loss: [0.0; 4],
+                })
+            }),
+            joint: matches!(
+                mode,
+                "joint"
+                    | "sharing"
+                    | "recency"
+                    | "successor-distribution"
+                    | "successor-gate"
+                    | "horizon"
+                    | "per-front"
+            )
+            .then(|| {
                 Box::new(Joint {
                     lanes: [[[0.25; 4]; 2]; 256],
                     loss: [0.0; 2],
                     dependent: 0,
                 })
             }),
-            discount_short: matches!(mode, "escape" | "short-escape" | "joint"),
+            discount_short: matches!(
+                mode,
+                "escape"
+                    | "short-escape"
+                    | "joint"
+                    | "sharing"
+                    | "recency"
+                    | "successor-distribution"
+                    | "successor-gate"
+                    | "horizon"
+                    | "per-front"
+            ),
             discount_long: mode == "escape",
             simplex: matches!(mode, "simplex" | "escape" | "short-escape").then(|| {
                 Box::new(Simplex {
@@ -571,6 +895,26 @@ pub(super) fn run(path: &str, mode: &str) -> Result<(), Box<dyn std::error::Erro
                 "\t{:.9}\t{:.9}\t{}",
                 model.loss[0], model.loss[1], model.dependent
             );
+        }
+        if let Some(model) = coder.raw.successor_distribution {
+            for loss in model.loss.into_iter().flatten() {
+                print!("\t{loss:.9}");
+            }
+            if let Some(gate) = model.gate {
+                for loss in gate.loss {
+                    print!("\t{loss:.9}");
+                }
+            }
+        }
+        if let Some(model) = coder.raw.recency {
+            for bits in model.loss.into_iter().flatten() {
+                print!("\t{bits:.9}");
+            }
+        }
+        if let Some(model) = coder.raw.sharing {
+            for loss in model.loss {
+                print!("\t{loss:.9}");
+            }
         }
         if let Some(model) = coder.raw.persistence {
             print!(
