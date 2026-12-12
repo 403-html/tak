@@ -1,0 +1,245 @@
+//! RFC 0161. Bounded suffix batches and a two-level inverse BWT index.
+use std::error::Error;
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+
+const LIMIT: usize = 500_000_000;
+const BATCH: usize = 120_000_000;
+const KEYS: usize = 256 * 257;
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+fn sort(data: &[u8], mut out: impl Write) -> Result<usize> {
+    let n = data.len();
+    if !(1..=LIMIT).contains(&n) {
+        return Err("invalid transform length".into());
+    }
+    let key =
+        |i: usize| 257 * usize::from(data[i]) + data.get(i + 1).map_or(0, |&v| 1 + usize::from(v));
+    let mut counts = vec![0usize; KEYS];
+    for i in 0..n {
+        counts[key(i)] += 1;
+    }
+    if counts.iter().any(|&v| v > BATCH) {
+        return Err("suffix bucket exceeds encoder budget".into());
+    }
+    let mut order = vec![0u32; n.min(BATCH)];
+    let (mut start, mut done, mut primary) = (0, 0, 0);
+    out.write_all(&[data[n - 1]])?;
+    while start < KEYS {
+        let mut end = start;
+        let mut used = 0;
+        while end < KEYS && used + counts[end] <= order.len() {
+            used += counts[end];
+            counts[end] = used;
+            end += 1;
+        }
+        for i in 0..n {
+            let k = key(i);
+            if (start..end).contains(&k) {
+                counts[k] -= 1;
+                order[counts[k]] = i as u32;
+            }
+        }
+        for k in start..end {
+            let stop = if k + 1 == end { used } else { counts[k + 1] };
+            let group = &mut order[counts[k]..stop];
+            group.sort_unstable_by(|&a, &b| data[a as usize..].cmp(&data[b as usize..]));
+            for &pos in group.iter() {
+                done += 1;
+                if pos == 0 {
+                    primary = done;
+                } else {
+                    out.write_all(&[data[pos as usize - 1]])?;
+                }
+            }
+        }
+        start = end;
+    }
+    out.flush()?;
+    Ok(primary)
+}
+
+const WIDTH: usize = 160;
+#[derive(Clone, Default)]
+struct Page {
+    before: [u32; 16],
+    words: [u64; WIDTH / 16],
+}
+#[derive(Default)]
+struct Level {
+    pages: Vec<Page>,
+    counts: [u32; 16],
+    len: usize,
+}
+impl Level {
+    fn push(&mut self, c: usize) {
+        let j = self.len % WIDTH;
+        if j == 0 {
+            self.pages.push(Page {
+                before: self.counts,
+                ..Page::default()
+            });
+        }
+        self.pages[self.len / WIDTH].words[j / 16] |= (c as u64) << (4 * (j % 16));
+        self.counts[c] += 1;
+        self.len += 1;
+    }
+    fn lookup(&self, i: usize) -> (usize, usize) {
+        let page = &self.pages[i / WIDTH];
+        let j = i % WIDTH;
+        let word = page.words[j / 16];
+        let shift = 4 * (j % 16);
+        let c = (word >> shift) & 15;
+        let ones = 0x1111_1111_1111_1111u64;
+        let hits = |v: u64| {
+            let x = v ^ (c * ones);
+            let y = x | (x >> 2);
+            !(y | (y >> 1)) & ones
+        };
+        let mut rank = page.before[c as usize] + (hits(word) & ((1u64 << shift) - 1)).count_ones();
+        for &v in &page.words[..j / 16] {
+            rank += hits(v).count_ones();
+        }
+        (c as usize, rank as usize)
+    }
+}
+fn inverse(
+    mut input: impl Read + Seek,
+    mut out: impl Seek + Write,
+    n: usize,
+    primary: usize,
+) -> Result<()> {
+    if !(1..=LIMIT).contains(&n) || !(1..=n).contains(&primary) {
+        return Err("invalid inverse extent".into());
+    }
+    let mut high = Level::default();
+    high.pages.reserve_exact(n.div_ceil(WIDTH));
+    let mut low: [Level; 16] = std::array::from_fn(|_| Level::default());
+    let mut buf = vec![0; 1 << 20];
+    // Reserve the exact per-symbol page counts to avoid geometric allocation growth.
+    for pass in 0..2 {
+        input.rewind()?;
+        let mut remaining = n;
+        while remaining > 0 {
+            let size = buf.len().min(remaining);
+            input.read_exact(&mut buf[..size])?;
+            for &c in &buf[..size] {
+                let h = usize::from(c >> 4);
+                if pass == 0 {
+                    high.push(h);
+                } else {
+                    if low[h].len >= high.counts[h] as usize {
+                        return Err("changed input".into());
+                    }
+                    low[h].push(usize::from(c & 15));
+                }
+            }
+            remaining -= size;
+        }
+        if pass == 0 {
+            for (row, &count) in low.iter_mut().zip(&high.counts) {
+                row.pages.reserve_exact((count as usize).div_ceil(WIDTH));
+            }
+        }
+    }
+    let mut base = [0; 256];
+    let mut total = 1;
+    for (slot, &count) in base.iter_mut().zip(low.iter().flat_map(|x| &x.counts)) {
+        *slot = total;
+        total += count as usize;
+    }
+    let mut row = 0;
+    let mut end = n;
+    while end > 0 {
+        let start = end.saturating_sub(buf.len());
+        for byte in buf[..end - start].iter_mut().rev() {
+            if row == primary {
+                return Err("short inverse cycle".into());
+            }
+            let (h, j) = high.lookup(row - usize::from(row > primary));
+            let (l, rank) = low[h].lookup(j);
+            let c = h * 16 + l;
+            *byte = c as u8;
+            row = base[c] + rank;
+        }
+        out.seek(SeekFrom::Start(start as u64))?;
+        out.write_all(&buf[..end - start])?;
+        end = start;
+    }
+    if row != primary {
+        return Err("invalid inverse cycle".into());
+    }
+    Ok(())
+}
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let [mode, source, target, rest @ ..] = args.as_slice() else {
+        return Err("missing sort arguments".into());
+    };
+    let input = File::open(source)?;
+    let n = usize::try_from(input.metadata()?.len())?;
+    if !(1..=LIMIT).contains(&n) {
+        return Err("invalid sort extent".into());
+    }
+    let output = File::create_new(target)?;
+    match (mode.as_str(), rest) {
+        ("sort", []) => {
+            let mut data = vec![0; n];
+            input.take(n as u64).read_exact(&mut data)?;
+            println!("{}", sort(&data, BufWriter::new(output))?);
+        }
+        ("inverse", [p]) => inverse(BufReader::new(input), output, n, p.parse()?)?,
+        _ => return Err("invalid transform mode".into()),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn ranks_match_explicit_counts_across_page_edges() {
+        let mut level = Level::default();
+        let mut counts = [0; 16];
+        for i in 0..8192 {
+            let digit = ((i * 71) ^ (i / 31)) % 16;
+            level.push(digit);
+            assert_eq!(level.lookup(i), (digit, counts[digit]));
+            counts[digit] += 1;
+        }
+    }
+
+    #[test]
+    fn suffix_order_matches_independent_reference() {
+        for data in [
+            b"banana".to_vec(),
+            vec![0],
+            vec![255; 321],
+            (0..4097).map(|i| ((i * 37) ^ (i >> 3)) as u8).collect(),
+        ] {
+            let mut offsets: Vec<_> = (0..=data.len()).collect();
+            offsets.sort_by_key(|&i| &data[i..]);
+            let expected: Vec<_> = offsets
+                .iter()
+                .filter(|&&i| i != 0)
+                .map(|i| data[i - 1])
+                .collect();
+            let mut sorted = Vec::new();
+            let primary = sort(&data, &mut sorted).unwrap();
+            assert_eq!(offsets[primary], 0);
+            assert_eq!(sorted, expected);
+            let mut original = Cursor::new(Vec::new());
+            inverse(Cursor::new(&sorted), &mut original, data.len(), primary).unwrap();
+            assert_eq!(original.into_inner(), data);
+        }
+    }
+
+    #[test]
+    fn invalid_cycle_and_limits_fail() {
+        for (size, primary) in [(0, 0), (2, 0), (2, 3), (2, 1), (3, 2), (LIMIT + 1, 1)] {
+            assert!(inverse(Cursor::new([0, 0]), Cursor::new(Vec::new()), size, primary).is_err());
+        }
+    }
+}

@@ -28,3 +28,12 @@ jobs:
         run: |
           rustc --edition 2024 --cfg disagreement_probe --test benchmarks/runners/block_run_model.rs -o block-run-tests.exe
           ./block-run-tests.exe
+
+      - name: Test compact sorting and wide stream framing
+        shell: bash
+        run: |
+          rustc --edition 2024 --test benchmarks/runners/compact_sort.rs -o sort-tests.exe
+          ./sort-tests.exe
+          rustc --edition 2024 benchmarks/runners/compact_sort.rs -o compact-sort.exe
+          rustc --edition 2024 benchmarks/runners/block_run_model.rs -o run-model.exe
+          TAK_SORT=./compact-sort.exe TAK_MODEL=./run-model.exe python -m unittest discover -s benchmarks/runners -p 'test_wide_runs.py'

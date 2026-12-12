@@ -1,0 +1,61 @@
+"""Small multi-piece tests with the actual standalone Rust executables."""
+
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import wide_runs as wide
+
+
+@unittest.skipUnless(os.getenv("TAK_SORT") and os.getenv("TAK_MODEL"),
+                     "Set TAK_SORT and TAK_MODEL to the standalone binaries")
+class WideRuns(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.src = self.root / "source"
+        self.art = self.root / "stream"
+        self.out = self.root / "out"
+        self.tools = (os.environ["TAK_MODEL"], os.environ["TAK_SORT"])
+
+    def decode(self, limit):
+        wide.wide_decode(*self.tools, self.art, self.out, self.root, limit)
+
+    @patch.object(wide, "BLOCK", 317)
+    @patch.object(wide, "PIECE", 80)
+    def test_pieces_blocks_and_boundaries(self):
+        for method in wide.METHODS:
+            for n in (0, 1, 80, 81, 317, 318, 700):
+                with self.subTest(method=method, length=n):
+                    data = bytes((i * 13 + i // 7) % 256 for i in range(n))
+                    self.src.write_bytes(data)
+                    wide.wide_encode(*self.tools, self.src, self.art, self.root, method)
+                    self.decode(n)
+                    self.assertEqual(self.out.read_bytes(), data)
+                    self.art.unlink()
+                    self.out.unlink()
+
+    def test_rejection_before_emitting_bad_block(self):
+        self.src.write_bytes(b"banana")
+        wide.wide_encode(*self.tools, self.src, self.art, self.root, b"LMJ3")
+        stream = self.art.read_bytes()
+        for offset in (0, 4, 12, 16, 20):
+            damaged = bytearray(stream)
+            damaged[offset] ^= 128
+            self.art.write_bytes(damaged)
+            with self.assertRaises(ValueError):
+                self.decode(6)
+            self.assertEqual(self.out.read_bytes(), b"")
+            self.out.unlink()
+            for name in ("block", "sorted", "code", "piece"):
+                (self.root / name).unlink(missing_ok=True)
+        for data, limit in [(stream[:-1], 6), (stream, 5), (stream + b"x", 6)]:
+            self.art.write_bytes(data)
+            with self.assertRaises(ValueError):
+                self.decode(limit)
+            self.out.unlink()
+            for name in ("block", "sorted", "code", "piece"):
+                (self.root / name).unlink(missing_ok=True)
