@@ -12,7 +12,7 @@ original files when trying the CLI.
 
 ## enwik9 (1 GB)
 
-![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 181.12 MB between M2 and M3.](docs/enwik9-milestones.svg)
+![enwik9 size milestones in decimal MB. M1 322, M2 197, M3 130, M4 105–110, M5 89. TAK is at 175.38 MB between M2 and M3.](docs/enwik9-milestones.svg)
 
 <sub><strong>M1</strong> Smaller than gzip archives · <strong>M2</strong> Smaller than xz archives · <strong>M3</strong> Cut storage costs further · <strong>M4</strong> Approach specialist compressor sizes · <strong>M5</strong> Challenge the smallest archives</sub>
 
@@ -40,8 +40,8 @@ restored every byte exactly. Measured compressors are ordered by enwik9 size, sm
 | M2d · ZPAQ method 5 | 718,255 | 168,590,741 |
 | M2c · lrzip + ZPAQ | 730,326 | 169,690,184 |
 | M2b · bzip3 | 802,791 | 169,990,721 |
+| **TAK** | **777,579** | **175,380,010** |
 | M2a · 7-Zip PPMd | 782,131 | 178,828,757 |
-| **TAK** | **797,189** | **181,121,937** |
 | xz -9e -T1 with 512 MiB dictionary | — | 199,435,536 |
 | xz -9 -T1 | 885,716 | 213,370,900 |
 | Zstandard -19 | 921,073 | 235,328,939 |
@@ -50,19 +50,19 @@ restored every byte exactly. Measured compressors are ordered by enwik9 size, sm
 | M3a · PAQ8PX | Unmeasured | Unmeasured |
 | Raw input (uncompressed) | 3,251,493 | 1,000,000,000 |
 
-M2a–M2g and M3a require smaller verified artifacts on **both** Calgary and enwik9. Unmeasured cells await a higher-memory run. [Checkpoint profiles, availability, RAM and timings](benchmarks/reports/2026-12-03-general-purpose-checkpoints.md)
+M2a–M2g and M3a require smaller verified artifacts on **both** Calgary and enwik9. **M2a reached.** The same automatic selector beat PPMd by 4,539 bytes on Calgary and 3,448,747 on enwik9. Unmeasured cells await a higher-memory run. [Checkpoint profiles, availability, RAM and timings](benchmarks/reports/2026-12-03-general-purpose-checkpoints.md)
 
-- **Calgary.** TAK uses 88,527 fewer bytes than single-threaded xz -9.
-  The selection uses the smallest complete verified artifact per file.
-  Selected encodes ran at 0.505 MB/s with 103,684 KiB peak RSS.
-  Recorded decode times give 0.611 MB/s with 38,156 KiB peak RSS.
-  [Calgary report](research/experiments/2026-12-12-joint-stream.md)
-- **enwik9.** TAK uses 54,207,002 fewer bytes than Zstandard -19.
-  It is 32,248,963 bytes below `xz -9 -T1`, 18,313,599 bytes below tuned xz,
-  and 15,878,063 bytes below M2. On a shared host, XGC1 encoded at 1.278 MB/s with
-  711,396 KiB peak RSS. Decode with byte comparison ran
-  at 2.797 MB/s with 692,684 KiB peak RSS.
-  [enwik9 report](research/experiments/2026-12-12-joint-stream.md) · [xz reference runs](research/experiments/2026-12-01-enwik9-xz-references.md)
+- **Calgary.** TAK uses 108,137 fewer bytes than single-threaded xz -9.
+  The table uses the smallest verified artifact per file. Automatic selection used 13 more bytes.
+  Selected encodes ran at 0.971 MB/s with 18,116 KiB peak RSS.
+  Recorded decode times give 0.895 MB/s with 17,984 KiB peak RSS.
+  [Calgary report](research/experiments/2026-12-12-run-mixture.md)
+- **enwik9.** TAK uses 59,948,929 fewer bytes than Zstandard -19.
+  It is 37,990,890 bytes below `xz -9 -T1`, 24,055,526 bytes below tuned xz,
+  and 21,619,990 bytes below M2. On a shared host, LMJ2 encoded at 1.697 MB/s with
+  987,340 KiB peak RSS. Decode with byte comparison ran
+  at 2.015 MB/s with 989,296 KiB peak RSS.
+  [enwik9 report](research/experiments/2026-12-12-run-mixture.md) · [xz reference runs](research/experiments/2026-12-01-enwik9-xz-references.md)
 
 ## Research and development
 
