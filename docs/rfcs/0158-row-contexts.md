@@ -14,3 +14,7 @@ Use RFC 0157 prediction with original frequency 2048 and these ten keys in order
     [H3 X5 Y5], [H5 x], [x y], [H2 X3 Y3 Z3], [A B H2]
 
 Set tag to 256 times the two-bit field starting at the center of x plus H1. Use the same weight rows, count updates and rounding as RFC 0157.
+
+## Decision
+
+The inferred spacing reduced all three raster artifacts. Retain for research. [Measurements and limitations](../../research/experiments/2026-12-12-run-mixture.md)

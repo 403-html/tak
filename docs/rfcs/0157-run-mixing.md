@@ -17,3 +17,7 @@ Compute L(n) by normalizing n to [2^30,2^31) by left shift and starting with its
 ## Conformance
 
 Use tag 513 for 4096 successive bits numbered i from zero. Cycle original frequencies 1, 2048, 769, 4095, 3821, 2043, 1917, 375. Use key j = floor(i/(j+1)) mod 5 and observed bit one if (13i+floor(i/27)) mod 17 is below 6. Apply RFC 0119's numerical frequency digest to q. Independent integer evaluation gives hexadecimal c253bbe9adca5283.
+
+## Decision
+
+The pooled correction advanced on all three required screens. Retain for research. [Measurements and limitations](../../research/experiments/2026-12-12-run-mixture.md)
