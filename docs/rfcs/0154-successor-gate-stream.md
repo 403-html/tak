@@ -7,3 +7,7 @@ Keep PJC1 framing, short predictor, four-cell update, the length cache, and its 
 With final conditional mass v, compute u=v+floor(((t−v)g+(Q−t)z)/Q) and next=128+floor(65280u/Q). SGC1 stores next, SGS1 floor((31z+next+16)/32). Inactive ranks only update history. All state resets per block. Products fit u64. No parameters are transmitted.
 
 Independent enumeration of the RFC 0135 rank paths gives hexadecimal 30381aa360d98046 for SGC1 and 16c0d7b445221bcb for SGS1.
+
+## Decision
+
+SGC1 passed the pooled screens and restored full enwik9 from 181,705,407 bytes. [Measurements and controls](../../research/experiments/2026-12-12-joint-stream.md)

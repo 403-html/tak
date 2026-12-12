@@ -9,3 +9,7 @@ Use Q=65536 and ELS1 rank intervals and bit updates. Store four Q16 cell masses 
 Transition pairs (0,1), (2,3), (0,2), (1,3) in that order. For pair (a,b) store floor((511a+b+256)/512) in the first cell and the remaining pair mass in the second. Let H and L be the resulting hot and long marginals, B the hot-long cell and T=floor((31*original_hot+H+16)/32). For JAP1 replace B with round(T*L/Q). For JAC1, if T>H add round((T−H)*cold_long/(Q−H)) to B. If T<H subtract round((H−T)*B/H). Set the new cells to (Q−T−L+B,L−B,T−B,B). Round by adding half the integer denominator, rounded down, before unsigned division. Inactive ranks follow ELS1. All products fit u64.
 
 The RFC 0135 independent rank-path trace gives hexadecimal JAC1 784db05664fbe05b and JAP1 34534ad6c5b4124a.
+
+## Decision
+
+JAC1 passed the pooled screens and restored full enwik9 from 182,483,911 bytes. [Measurements and controls](../../research/experiments/2026-12-12-joint-stream.md)
