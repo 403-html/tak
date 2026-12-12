@@ -56,7 +56,29 @@ def read_exact(source, length):
     return data
 
 
+def select_profile(source):
+    """RFC 0160. Spend at most one bounded prefix read before encoding."""
+    with source.open("rb") as stream:
+        data = stream.read(512 << 10)
+    sample = data[512::61]
+    if len(sample) < 256:
+        return b"LMJ2"
+    reference = int.from_bytes(sample, "little")
+
+    def distance(lag):
+        other = data[512 - lag:len(data) - lag:61]
+        return (reference ^ int.from_bytes(other, "little")).bit_count()
+
+    adjacent = distance(1)
+    best = min(map(distance, range(8, 513)))
+    if best <= len(sample) and 4 * best < 3 * adjacent:
+        return b"RBC1"
+    return b"LMJ2"
+
+
 def encode(library, runner, source, artifact, scratch, magic=b"TBR1"):
+    if magic == b"AUTO":
+        magic = select_profile(source)
     if magic not in BLOCK_SIZES:
         raise ValueError("unsupported TBR profile")
     block_size = BLOCK_SIZES[magic]
