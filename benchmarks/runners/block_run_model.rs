@@ -40,6 +40,8 @@ enum Profile {
     OddsDirect,
     OddsSmooth,
     OddsChain,
+    SuccessorChain,
+    SuccessorSmooth,
     PooledJoint,
     PooledProduct,
     JointTable,
@@ -64,6 +66,8 @@ impl Profile {
             "TCD9" => Ok(Self::OddsDirect),
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
+            "SGC1" => Ok(Self::SuccessorChain),
+            "SGS1" => Ok(Self::SuccessorSmooth),
             "PJC1" => Ok(Self::PooledJoint),
             "PJP1" => Ok(Self::PooledProduct),
             "JAC1" => Ok(Self::JointTable),
@@ -123,6 +127,8 @@ impl Profile {
             | Self::OddsFixed
             | Self::OddsSmooth
             | Self::TimescaleChain
+            | Self::SuccessorChain
+            | Self::SuccessorSmooth
             | Self::PooledJoint
             | Self::PooledProduct
             | Self::JointTable
@@ -176,6 +182,8 @@ impl Profile {
                 | Self::OddsFixed
                 | Self::OddsSmooth
                 | Self::TimescaleChain
+                | Self::SuccessorChain
+                | Self::SuccessorSmooth
                 | Self::PooledJoint
                 | Self::PooledProduct
                 | Self::JointTable
@@ -446,6 +454,8 @@ impl ContextSwitch {
                     | Profile::OddsChain
                     | Profile::OddsSmooth
                     | Profile::TimescaleChain
+                    | Profile::SuccessorChain
+                    | Profile::SuccessorSmooth
                     | Profile::PooledJoint
                     | Profile::PooledProduct
                     | Profile::JointTable
@@ -464,6 +474,8 @@ impl ContextSwitch {
                 run_sites: matches!(
                     profile,
                     Profile::TimescaleChain
+                        | Profile::SuccessorChain
+                        | Profile::SuccessorSmooth
                         | Profile::PooledJoint
                         | Profile::PooledProduct
                         | Profile::JointTable
@@ -636,7 +648,9 @@ impl<B: Bits> Calibrated<B> {
         Self {
             cache: matches!(
                 profile,
-                Profile::PooledJoint
+                Profile::SuccessorChain
+                    | Profile::SuccessorSmooth
+                    | Profile::PooledJoint
                     | Profile::PooledProduct
                     | Profile::JointTable
                     | Profile::JointProduct
@@ -646,6 +660,8 @@ impl<B: Bits> Calibrated<B> {
             scales: matches!(
                 profile,
                 Profile::TimescaleChain
+                    | Profile::SuccessorChain
+                    | Profile::SuccessorSmooth
                     | Profile::PooledJoint
                     | Profile::PooledProduct
                     | Profile::JointTable
@@ -1825,6 +1841,8 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::SuccessorChain,
+            Profile::SuccessorSmooth,
             Profile::PooledJoint,
             Profile::PooledProduct,
             Profile::JointTable,

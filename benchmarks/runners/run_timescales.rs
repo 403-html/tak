@@ -105,7 +105,10 @@ impl Joint {
     }
 }
 
+mod successor;
+
 pub(super) struct Timescales {
+    successor: Option<Box<successor::Cache>>,
     short: Counts<16>,
     long: Counts<256>,
     joint: Option<Box<Joint>>,
@@ -126,11 +129,21 @@ pub(super) struct Timescales {
 impl Timescales {
     pub(super) fn new(profile: Profile) -> Self {
         Self {
+            successor: matches!(profile, Profile::SuccessorChain | Profile::SuccessorSmooth).then(
+                || {
+                    Box::new(successor::Cache::new(matches!(
+                        profile,
+                        Profile::SuccessorSmooth
+                    )))
+                },
+            ),
             short: Counts::new(),
             long: Counts::new(),
             joint: matches!(
                 profile,
-                Profile::PooledJoint
+                Profile::SuccessorChain
+                    | Profile::SuccessorSmooth
+                    | Profile::PooledJoint
                     | Profile::PooledProduct
                     | Profile::JointTable
                     | Profile::JointProduct
@@ -139,7 +152,13 @@ impl Timescales {
                 Box::new(Joint {
                     lanes: vec![
                         [Q / 4; 4];
-                        if matches!(profile, Profile::PooledJoint | Profile::PooledProduct) {
+                        if matches!(
+                            profile,
+                            Profile::SuccessorChain
+                                | Profile::SuccessorSmooth
+                                | Profile::PooledJoint
+                                | Profile::PooledProduct
+                        ) {
                             1
                         } else {
                             256
@@ -200,6 +219,9 @@ impl Timescales {
             self.mass[0] = self.mass[0] * n / (n + d);
             self.base_split = [base, Q - self.mass[0] - self.mass[1]];
         }
+        if let Some(cache) = &mut self.successor {
+            cache.begin(order, self.long.distinct, self.mass[1]);
+        }
         self.lo = 1;
         self.hi = 256;
         self.magnitude = true;
@@ -236,6 +258,9 @@ impl Timescales {
                 next
             };
         }
+        if let Some(cache) = &mut self.successor {
+            cache.end(symbol, self.active, self.mass[1]);
+        }
         self.active = false;
         self.short.observe(symbol);
         self.long.observe(symbol);
@@ -260,7 +285,13 @@ impl<B: Bits> Bits for TimescaleBits<'_, B> {
         };
         let s = a.short.frequency(a.lo, mid, a.hi, *p);
         let l = a.long.frequency(a.lo, mid, a.hi, *p);
-        let total = (Q - short - long) * u64::from(*p) + short * s + long * l;
+        let (conditional, c) = a.successor.as_ref().map_or((0, 0), |cache| {
+            (cache.mass, cache.frequency(a.lo, mid, a.hi, *p))
+        });
+        let total = (Q - short - long) * u64::from(*p)
+            + short * s
+            + (long - conditional) * l
+            + conditional * c;
         let mut mixed = ((total + Q / 2) / Q).clamp(1, 4095) as u16;
         let bit = self.raw.bit(&mut mixed, expected);
         let (s, l, total) = if bit {
@@ -273,7 +304,12 @@ impl<B: Bits> Bits for TimescaleBits<'_, B> {
         };
         // Reserve a positive base mass. Even an out-of-alphabet rank is decodable.
         a.mass[0] = (Q * short * s / total).min(Q - 1);
-        a.mass[1] = (Q * long * l / total).min(Q - 1 - a.mass[0]);
+        a.mass[1] = (Q * (long - conditional) * l / total).min(Q - 1 - a.mass[0]);
+        if let Some(cache) = &mut a.successor {
+            let observed = if bit { 4096 - c } else { c };
+            cache.mass = (Q * conditional * observed / total).min(Q - 1 - a.mass[0] - a.mass[1]);
+            a.mass[1] += cache.mass;
+        }
         adapt(p, bit);
         bit
     }
@@ -297,6 +333,8 @@ mod tests {
             (Profile::JointTable, 0x784db05664fbe05b),
             (Profile::JointProduct, 0x34534ad6c5b4124a),
             (Profile::PooledJoint, 0xbaeef9e0cd2c1030),
+            (Profile::SuccessorChain, 0x30381aa360d98046),
+            (Profile::SuccessorSmooth, 0x16c0d7b445221bcb),
             (Profile::PooledProduct, 0xb3963585a275ca4a),
             (Profile::TrustDiscount, 0x3e4262acb5b7b702),
             (Profile::TrustChain, 0xf130bf9ab70cbe9e),
