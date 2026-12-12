@@ -11,3 +11,7 @@ Fill the sorted block in order. Take the smaller of 125,000,000 and the unfilled
 ## Selection
 
 AUTO3 applies RFC 0160. Retain RBC1 when selected. Keep LMJ2 for inputs up to 200,000,000 bytes. Otherwise use LMJ3. The comparison arm PROD3 makes the same decisions with LMP2 and LMP3. Automatic modes are encoder options only. Count full physical artifacts and all selection work.
+
+## Decision
+
+The wider sort and shorter resets passed the size and restoration gates within the process limit. Retain for research. [Measurements and limitations](../../research/experiments/2026-12-12-compact-inverse.md)
