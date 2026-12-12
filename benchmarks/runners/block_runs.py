@@ -10,6 +10,7 @@ import zlib
 
 REVERSED_PROFILES = (b"RRC1", b"RRS1")
 BLOCK_SIZES = {
+    b"LMJ2": 200_000_000, b"LMP2": 200_000_000,
     b"RBC1": 128 << 20,
     b"LMJ1": 128 << 20, b"LMP1": 128 << 20,
     b"XGC1": 128 << 20, b"XGS1": 128 << 20,
@@ -85,6 +86,7 @@ def encode(library, runner, source, artifact, scratch, magic=b"TBR1"):
                 raise ValueError("TBR compressed block too large")
             output.write(BLOCK.pack(length, primary, len(encoded), crc))
             output.write(encoded)
+            del encoded, data_buf, data
             raw.unlink()
             coded.unlink()
             remaining -= length
@@ -122,6 +124,7 @@ def decode(library, runner, artifact, restored, scratch, limit):
             if zlib.crc32(data) != crc:
                 raise ValueError("TBR checksum mismatch")
             output.write(data)
+            del data_buf, data
             coded.unlink()
             raw.unlink()
             remaining -= length

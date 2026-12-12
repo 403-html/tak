@@ -41,6 +41,8 @@ enum Profile {
     OddsSmooth,
     OddsChain,
     ExtendedChain,
+    WideJoint,
+    WideProduct,
     MixJoint,
     Raster,
     MixProduct,
@@ -72,6 +74,8 @@ impl Profile {
             "TCF9" => Ok(Self::OddsFixed),
             "TCS9" => Ok(Self::OddsSmooth),
             "RBC1" => Ok(Self::Raster),
+            "LMP2" => Ok(Self::WideProduct),
+            "LMJ2" => Ok(Self::WideJoint),
             "LMJ1" => Ok(Self::MixJoint),
             "LMP1" => Ok(Self::MixProduct),
             "XGC1" => Ok(Self::ExtendedChain),
@@ -163,7 +167,18 @@ impl Profile {
         }
     }
 
+    fn predictor(self) -> Self {
+        match self {
+            Self::WideJoint => Self::MixJoint,
+            Self::WideProduct => Self::MixProduct,
+            _ => self,
+        }
+    }
+
     fn max_block(self) -> usize {
+        if matches!(self, Self::WideJoint | Self::WideProduct) {
+            return 200_000_000;
+        }
         if matches!(
             self,
             Self::Large
@@ -1484,6 +1499,7 @@ impl Runs {
 }
 
 fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
+    let profile = profile.predictor();
     if matches!(profile, Profile::Raster) {
         return run_mix::encode_rows(input);
     }
@@ -1564,6 +1580,7 @@ fn encode_runs<B: Bits>(
 }
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
+    let profile = profile.predictor();
     if matches!(profile, Profile::Raster) {
         return run_mix::decode_rows(input, size);
     }
@@ -1641,7 +1658,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return disagreement_probe::run(input, mode == "score-disagreement-32");
         }
     }
-    if args.len() < 3 || fs::metadata(&args[1])?.len() > 2 * MAX_BLOCK as u64 + 8 {
+    let limit = match args.as_slice() {
+        [mode, _, _, _, profile] if mode == "decode" => {
+            Profile::parse(profile)?.max_block().max(MAX_BLOCK)
+        }
+        [mode, _, _, profile] if mode == "encode" => {
+            Profile::parse(profile)?.max_block().max(MAX_BLOCK)
+        }
+        _ => MAX_BLOCK,
+    };
+    if args.len() < 3 || fs::metadata(&args[1])?.len() > 2 * limit as u64 + 8 {
         return Err("invalid run input extent".into());
     }
     let input = fs::read(&args[1])?;
@@ -1686,6 +1712,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::{Profile, decode, encode};
+
+    #[test]
+    fn sort_extent_only_changes_block_boundaries() {
+        let data: Vec<_> = (0..10000).map(|i| ((i * 11) ^ (i / 17)) as u8).collect();
+        for (wide, normal) in [
+            (Profile::WideJoint, Profile::MixJoint),
+            (Profile::WideProduct, Profile::MixProduct),
+        ] {
+            assert_eq!(wide.max_block(), 200_000_000);
+            assert_eq!(normal.max_block(), 128 << 20);
+            let payload = encode(&data, wide, None);
+            assert_eq!(payload, encode(&data, normal, None));
+            assert_eq!(decode(&payload, data.len(), wide).unwrap(), data);
+        }
+    }
 
     #[test]
     fn calibration_predictions_match_the_rfc_0119_trace() {

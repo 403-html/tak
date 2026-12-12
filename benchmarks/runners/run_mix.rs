@@ -49,6 +49,7 @@ struct Mix {
     log: Vec<i32>,
     inv: Vec<u16>,
 }
+/// Eight fractional bits from normalized repeated squaring.
 fn log2(n: u32) -> i32 {
     let k = n.ilog2();
     let mut x = (n as u64) << (30 - k);
@@ -122,6 +123,7 @@ impl Mix {
         let mut x = [0; N];
         x[0] = self.log[p as usize];
         x[1] = 256;
+        // Hash collisions share counts. Read all predictors before updating any.
         let mut idx = [0; N - 2];
         for (i, key) in keys.into_iter().enumerate() {
             let a = ((tag * 16 + i) as u32).wrapping_mul(0x9e3779b9) ^ (key as u32);
@@ -163,6 +165,7 @@ fn rows(raw: &mut impl Bits, data: &mut [u8], stride: usize) {
     let mut m = Mix::new();
     let mut left = 0usize;
     for i in 0..data.len() {
+        // Three packed bytes center a seven-bit window even across byte edges.
         let window = |d: usize| {
             let mut v = 0usize;
             for k in 0..3 {
@@ -244,6 +247,25 @@ pub(super) fn decode_rows(input: &[u8], size: usize) -> Result<Vec<u8>, &'static
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn independent_logistic_trace() {
+        struct Trace(u64);
+        impl Bits for Trace {
+            fn bit(&mut self, p: &mut u16, expected: bool) -> bool {
+                self.0 = (self.0 ^ u64::from(*p)).wrapping_mul(0x100000001b3);
+                expected
+            }
+        }
+        let mut m = Mix::new();
+        let mut trace = Trace(0xcbf29ce484222325);
+        for i in 0..4096 {
+            let p = [1, 2048, 769, 4095, 3821, 2043, 1917, 375][i % 8];
+            let keys = std::array::from_fn(|j| i / (j + 1) % 5);
+            m.predict(&mut trace, p, (13 * i + i / 27) % 17 < 6, 513, keys);
+        }
+        assert_eq!(trace.0, 0xc253bbe9adca5283);
+    }
+
     #[test]
     fn spacing_and_limits() {
         let data: Vec<_> = (0..4096).map(|i| (i % 37) as u8).collect();
