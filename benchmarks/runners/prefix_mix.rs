@@ -7,8 +7,65 @@ const K: usize = 20;
 const N: usize = K * 2 + 3;
 #[derive(Clone, Copy, Default)]
 struct Tree {
-    tag: u16,
-    counts: [[u8; 2]; 15],
+    tag: [u8; 2],
+    low: [u8; 15],
+    high: [u8; 8],
+}
+impl Tree {
+    fn get(&self, j: usize) -> usize {
+        let hi = (self.high[j / 2] >> (4 * (j & 1))) & 15;
+        self.low[j] as usize + 256 * hi as usize
+    }
+    fn set(&mut self, j: usize, id: u16) {
+        self.low[j] = id as u8;
+        let shift = 4 * (j & 1);
+        let x = &mut self.high[j / 2];
+        *x = (*x & !(15 << shift)) | (((id >> 8) as u8) << shift);
+    }
+}
+struct State {
+    next: [u16; 2],
+    cost: u16,
+    odds: i16,
+    pure: i16,
+}
+fn states(log: &[i32]) -> Vec<State> {
+    let mut index = vec![u16::MAX; 65536];
+    let mut pairs = vec![[0u8; 2]];
+    index[0] = 0;
+    let mut result = Vec::new();
+    while result.len() < pairs.len() {
+        let pair = pairs[result.len()];
+        let [u, v] = pair.map(usize::from);
+        let next = std::array::from_fn(|i| {
+            let mut row = pair;
+            row[i] = row[i].saturating_add(1);
+            if row[1 - i] > 5 {
+                row[1 - i] = 3 + row[1 - i] / 2;
+            }
+            let id = &mut index[u16::from_le_bytes(row) as usize];
+            if *id == u16::MAX {
+                *id = pairs.len() as u16;
+                pairs.push(row);
+            }
+            *id
+        });
+        result.push(State {
+            next,
+            cost: (u + v) as u16,
+            odds: log[(4096 * u + 2048) / (u + v + 1)] as i16,
+            pure: if u + v == 0 {
+                0
+            } else if u == 0 {
+                -256
+            } else if v == 0 {
+                256
+            } else {
+                0
+            },
+        });
+    }
+    result
 }
 fn hash(mut h: u32) -> u32 {
     h ^= h >> 16;
@@ -17,10 +74,11 @@ fn hash(mut h: u32) -> u32 {
     h = h.wrapping_mul(0x846ca68b);
     h ^ (h >> 16)
 }
-fn lookup(table: &mut [Tree], key: u32) -> usize {
+fn lookup(table: &mut [Tree], key: u32, states: &[State]) -> usize {
     let mask = table.len() - 1;
     let i = key as usize & mask;
     let tag = (key.rotate_left(2) as u16 ^ (key >> 16) as u16) | 1;
+    let tag = tag.to_le_bytes();
     // A group of four adjacent entries shares a replacement policy.
     let mut best = i;
     let mut min = usize::MAX;
@@ -29,12 +87,11 @@ fn lookup(table: &mut [Tree], key: u32) -> usize {
         if t.tag == tag {
             return j;
         }
-        if t.tag == 0 {
+        if t.tag == [0, 0] {
             best = j;
             break;
         }
-        let [a, b] = t.counts[0];
-        let cost = a as usize + b as usize;
+        let cost = states[t.get(0)].cost as usize;
         if cost < min {
             min = cost;
             best = j;
@@ -49,10 +106,11 @@ fn lookup(table: &mut [Tree], key: u32) -> usize {
 
 fn process(raw: &mut impl Bits, data: &mut [u8]) {
     let (log, inv) = odds_tables();
+    let states = states(&log);
     let mut table =
         vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(1 << 15, 1 << 22)];
     let mut weights = vec![[0i32; N]; 1024];
-    let mut matches = vec![0usize; 1 << 19];
+    let mut matches = vec![0u32; 1 << 19];
     let (mut h, mut classes, mut word, mut prior, mut older) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let (mut copy, mut length) = (0usize, 0usize);
     let mut slots = [0; K];
@@ -97,14 +155,14 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
         ];
         let slot = hash(h) as usize & (matches.len() - 1);
         if length == 0 {
-            copy = matches[slot];
+            copy = matches[slot] as usize;
             if copy > 0 {
                 while length < copy.min(64) && data[pos - length - 1] == data[copy - length - 1] {
                     length += 1;
                 }
             }
         }
-        matches[slot] = pos;
+        matches[slot] = pos as u32;
         // Only the already restored prefix can supply a candidate byte.
         let mut active = length >= 4;
         let candidate = if active { data[copy] } else { 0 };
@@ -119,6 +177,7 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
                             key.wrapping_mul(263).wrapping_add(prefix as u32)
                                 ^ ((i as u32 + 1).wrapping_mul(0x9e3779b9)),
                         ),
+                        &states,
                     );
                 }
             }
@@ -128,17 +187,14 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
             x[0] = 256;
             let mut depth = 0;
             for (i, &s) in slots.iter().enumerate() {
-                let [u, v] = table[s].counts[j].map(usize::from);
-                if u + v == 0 {
-                    continue;
-                }
-                if i < 9 {
+                let id = table[s].get(j);
+
+                let st = &states[id];
+                if i < 9 && id != 0 {
                     depth = i + 1;
                 }
-                x[1 + 2 * i] = log[(4096 * u + 2048) / (u + v + 1)];
-                if u == 0 || v == 0 {
-                    x[2 + 2 * i] = if u == 0 { -256 } else { 256 };
-                }
+                x[1 + 2 * i] = st.odds.into();
+                x[2 + 2 * i] = st.pure.into();
             }
             let guess = (candidate >> shift) & 1;
             if active {
@@ -152,27 +208,25 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
                 512 + depth * 16 + shift + 8 * usize::from(active),
                 768 + ((classes as usize) & 255),
             ];
+            // Four clamped weights sum to at most 2^20 in magnitude.
+            // Widen before multiplying so the reduction stays exact.
+            let [a, b, c, d] = ids.map(|id| &weights[id]);
             let mut dot = 0i64;
-            for id in ids {
-                for (&w, &v) in weights[id].iter().zip(&x) {
-                    dot += i64::from(w) * i64::from(v);
-                }
+            for k in 0..N {
+                dot += i64::from(a[k] + b[k] + c[k] + d[k]) * i64::from(x[k]);
             }
             let q = inv[((dot >> 16) + 3072).clamp(0, 6144) as usize];
             let bit = raw.bit(&mut { q }, (data[pos] >> shift) & 1 != 0);
             let err = if bit { 0 } else { 4096 } - i32::from(q);
+            let delta = x.map(|v| err * v / 16384);
             for id in ids {
-                for (w, &v) in weights[id].iter_mut().zip(&x) {
-                    *w = (*w + err * v / 16384).clamp(-262144, 262144);
+                for (w, &v) in weights[id].iter_mut().zip(&delta) {
+                    *w = (*w + v).clamp(-262144, 262144);
                 }
             }
             for &s in &slots {
-                let row = &mut table[s].counts[j];
-                let i = usize::from(bit);
-                row[i] = row[i].saturating_add(1);
-                if row[1 - i] > 5 {
-                    row[1 - i] = 3 + row[1 - i] / 2;
-                }
+                let tree = &mut table[s];
+                tree.set(j, states[tree.get(j)].next[usize::from(bit)]);
             }
             active &= u8::from(bit) == guess;
             prefix = prefix * 2 + usize::from(bit);
@@ -241,12 +295,13 @@ mod tests {
         let mut data = b"ab".repeat(8192);
         data.extend((0..65536).map(|i| hash(i) as u8));
         assert_eq!(decode(&encode(&data), data.len()).unwrap(), data);
+        let states = states(&odds_tables().0);
         let mut table = [Tree::default(); 4];
         for i in 1..=4 {
-            let j = lookup(&mut table, i << 17);
-            table[j].counts[0] = [i as u8, 1];
+            let j = lookup(&mut table, i << 17, &states);
+            table[j].set(0, 1);
         }
-        let new = lookup(&mut table, 15 << 16);
-        assert_eq!(table[new].counts[0], [0, 0]);
+        let new = lookup(&mut table, 15 << 16, &states);
+        assert_eq!(table[new].get(0), 0);
     }
 }
