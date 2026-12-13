@@ -11,10 +11,11 @@ from tempfile import TemporaryDirectory
 import block_runs as base
 
 BLOCK = 500_000_000
+GLOBAL_BLOCK = 1_000_000_000
 PIECE = 125_000_000
 INFO = struct.Struct("<II")
 SIZE = struct.Struct("<I")
-METHODS = {b"LMJ3": "LMJ2", b"LMP3": "LMP2", b"RSJ3": "RSJ1"}
+METHODS = {b"LMJ3": "LMJ2", b"LMP3": "LMP2", b"RSJ3": "RSJ1", b"RSJ4": "RSJ1"}
 
 
 def transfer(src, dst, size):
@@ -29,6 +30,11 @@ def transfer(src, dst, size):
 
 
 def select(source, option):
+    if option == b"AUTO6":
+        method = select(source, b"AUTO5")
+        if method == b"RSJ3" and source.stat().st_size > BLOCK:
+            return b"RSJ4"
+        return method
     if option not in (b"AUTO3", b"PROD3", b"AUTO4", b"AUTO5"):
         return option
     if base.select_profile(source) == b"RBC1":
@@ -52,7 +58,7 @@ def wide_encode(runner, sorter, source, target, scratch, magic):
     with source.open("rb") as src, target.open("xb") as dst:
         dst.write(base.HEADER.pack(magic, remain))
         while remain:
-            n = min(remain, BLOCK)
+            n = min(remain, GLOBAL_BLOCK if magic == b"RSJ4" else BLOCK)
             with block.open("xb") as tmp:
                 crc = transfer(src, tmp, n)
             primary = int(subprocess.check_output([sorter, "sort", block, ordered]))
@@ -89,7 +95,7 @@ def wide_decode(runner, sorter, source, target, scratch, limit):
         if magic not in METHODS or not remain <= limit <= base.MAX_OUTPUT:
             raise ValueError("invalid method or limit")
         while remain:
-            n = min(remain, BLOCK)
+            n = min(remain, GLOBAL_BLOCK if magic == b"RSJ4" else BLOCK)
             primary, crc = INFO.unpack(base.read_exact(src, INFO.size))
             if not 1 <= primary <= n:
                 raise ValueError("invalid primary")

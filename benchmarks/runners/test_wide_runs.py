@@ -24,6 +24,7 @@ class WideRuns(unittest.TestCase):
     def decode(self, limit):
         wide.wide_decode(*self.tools, self.art, self.out, self.root, limit)
 
+    @patch.object(wide, "GLOBAL_BLOCK", 317)
     @patch.object(wide, "BLOCK", 317)
     @patch.object(wide, "PIECE", 80)
     def test_pieces_blocks_and_boundaries(self):
@@ -73,6 +74,16 @@ class PrefixSelection(unittest.TestCase):
                 self.assertEqual(wide.select(path, b"AUTO5"), method)
         with patch.object(wide.base, "select_profile", return_value=b"RBC1"):
             self.assertEqual(wide.select(path, b"AUTO5"), b"RBC1")
+
+    def test_global_selection(self):
+        path = Path("anonymous")
+        for size, method in [(500_000_000, b"RSJ3"), (500_000_001, b"RSJ4")]:
+            with patch.object(Path, "stat") as stat, patch.object(
+                wide.base, "select_profile", return_value=b"LMJ2"
+            ):
+                stat.return_value.st_size = size
+                self.assertEqual(wide.select(path, b"AUTO6"), method)
+                self.assertEqual(wide.select(path, b"AUTO5"), b"RSJ3")
 
     def test_limit_and_raster_precedence(self):
         with tempfile.TemporaryDirectory() as directory:
