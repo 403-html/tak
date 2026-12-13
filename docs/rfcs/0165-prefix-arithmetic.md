@@ -40,3 +40,10 @@ arithmetic. Exercise all 4,096 packed values at each position with
 neighbors set. Replay the published payload and the collision test.
 Run a warm-up on each of two CPUs and three measured pairs per CPU
 to balance the order. Pool the six measured pairs.
+
+## 5. Decision
+
+Retain the packed implementation for research. Median decode and
+comparison time fell 19.1% and peak decoder RSS fell 22.3%. Every
+Calgary artifact matched the previous AUTO4 digest. The large-file
+model remains unchanged. [Evidence](../../research/experiments/2026-12-13-prefix-state.md)

@@ -53,9 +53,9 @@ restored every byte exactly. Measured compressors are ordered by enwik9 size, sm
 M2a–M2g and M3a require smaller verified artifacts on **both** Calgary and enwik9. **M2c reached.** AUTO4 beat lrzip + ZPAQ by 53,303 bytes on Calgary and 957,630 on enwik9. Unmeasured cells await a higher-memory run. [Checkpoint profiles, availability, RAM and timings](benchmarks/reports/2026-12-03-general-purpose-checkpoints.md)
 
 - **Calgary.** AUTO4 used 208,693 fewer bytes than single-threaded xz -9.
-  Across five measured rounds, encoding ran at 0.240 MB/s with 138,272 KiB peak RSS.
-  Decoding with byte comparison ran at 0.231 MB/s with 137,512 KiB peak RSS.
-  [Calgary report](research/experiments/2026-12-12-prefix-experts.md)
+  On a shared host, median encoding over six paired rounds ran at 0.122 MB/s with 107,672 KiB peak RSS.
+  Decoding with byte comparison ran at 0.121 MB/s with 106,888 KiB peak RSS.
+  Decode time fell 19.1% against the same-session control. [Calgary report](research/experiments/2026-12-13-prefix-state.md)
 - **enwik9.** TAK uses 66,596,385 fewer bytes than Zstandard -19.
   It is 44,638,346 bytes below `xz -9 -T1`, 30,702,982 bytes below tuned xz,
   and 28,267,446 bytes below M2. On a shared host, AUTO4 encoded at 1.406 MB/s with
