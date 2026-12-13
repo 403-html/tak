@@ -5,6 +5,8 @@ use super::{Bits, Decoder, Encoder, run_mix::odds_tables};
 // The other inputs are a bias and two match features.
 const K: usize = 20;
 const N: usize = K * 2 + 3;
+// RFC 0165. Split each 12-bit state across a byte and a shared
+// nibble. A byte-array tag keeps the whole tree aligned to one byte.
 #[derive(Clone, Copy, Default)]
 struct Tree {
     tag: [u8; 2],
@@ -29,6 +31,8 @@ struct State {
     odds: i16,
     pure: i16,
 }
+// Breadth-first enumeration from [0, 0]. The closure has 3,988
+// pairs. This depends only on the count rule, never the input.
 fn states(log: &[i32]) -> Vec<State> {
     let mut index = vec![u16::MAX; 65536];
     let mut pairs = vec![[0u8; 2]];
@@ -110,6 +114,7 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
     let mut table =
         vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(1 << 15, 1 << 22)];
     let mut weights = vec![[0i32; N]; 1024];
+    // A PFX1 block has at most 2^20 bytes.
     let mut matches = vec![0u32; 1 << 19];
     let (mut h, mut classes, mut word, mut prior, mut older) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let (mut copy, mut length) = (0usize, 0usize);
@@ -280,6 +285,52 @@ pub(super) fn decode(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn packed_nodes_preserve_neighbors() {
+        assert_eq!(std::mem::size_of::<Tree>(), 25);
+        let mut tree = Tree::default();
+        for j in 0..15 {
+            tree.set(j, 4095);
+        }
+        for j in 0..15 {
+            for id in 0..4096 {
+                tree.set(j, id);
+                assert_eq!(tree.get(j), usize::from(id));
+                for k in 0..15 {
+                    if k != j {
+                        assert_eq!(tree.get(k), 4095);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reachable_counts_match_direct_updates() {
+        let log = odds_tables().0;
+        let states = states(&log);
+        assert_eq!(states.len(), 3988);
+        let mut counts = vec![None; states.len()];
+        counts[0] = Some([0usize; 2]);
+        for (i, state) in states.iter().enumerate() {
+            let pair = counts[i].unwrap();
+            let [u, v] = pair;
+            assert_eq!(usize::from(state.cost), u + v);
+            assert_eq!(i32::from(state.odds), log[(4096 * u + 2048) / (u + v + 1)]);
+            assert_eq!(state.pure, 256 * (i16::from(v == 0) - i16::from(u == 0)));
+            for bit in 0..2 {
+                let mut next = pair;
+                next[bit] = (next[bit] + 1).min(255);
+                let other = &mut next[1 - bit];
+                if *other >= 6 {
+                    *other = (*other + 6) / 2;
+                }
+                let slot = &mut counts[usize::from(state.next[bit])];
+                assert_eq!(*slot.get_or_insert(next), next);
+            }
+        }
+    }
+
     #[test]
     fn published_prefix_payload() {
         let payload = [
