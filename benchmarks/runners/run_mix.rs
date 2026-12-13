@@ -5,11 +5,11 @@ pub(super) struct Wrapper<B> {
     mix: Option<Box<Mix>>,
 }
 impl<B> Wrapper<B> {
-    pub fn new(raw: B, profile: Profile) -> Self {
+    pub fn new(raw: B, profile: Profile, split: bool) -> Self {
         Self {
             raw,
             mix: matches!(profile, Profile::MixJoint | Profile::MixProduct)
-                .then(|| Box::new(Mix::new())),
+                .then(|| Box::new(Mix::new(split))),
         }
     }
 }
@@ -17,6 +17,11 @@ impl<B: Bits> Bits for Wrapper<B> {
     fn context(&mut self, tag: usize, f: u8, o: u8, t: u8, g: usize) {
         if let Some(m) = &mut self.mix {
             m.site = [tag, f as usize, o as usize, t as usize, g];
+        }
+    }
+    fn split(&mut self, l: u8, r: u8, d: usize) {
+        if let Some(m) = &mut self.mix {
+            m.split = [l as usize, r as usize, d];
         }
     }
     fn completed(&mut self, r: usize, l: usize, b: u8) {
@@ -37,13 +42,15 @@ impl<B: Bits> Bits for Wrapper<B> {
         bit
     }
 }
-const N: usize = 12;
+const N: usize = 20;
 struct Mix {
     site: [usize; 5],
     pos: usize,
     last: [usize; 256],
     length: [usize; 256],
+    conditioned: bool,
     history: usize,
+    split: [usize; 3],
     counts: Vec<[u8; 2]>,
     weights: Vec<[i32; N]>,
     log: Vec<i32>,
@@ -82,16 +89,18 @@ pub(super) fn odds_tables() -> (Vec<i32>, Vec<u16>) {
 }
 
 impl Mix {
-    fn new() -> Self {
+    fn new(conditioned: bool) -> Self {
         let (log, inv) = odds_tables();
         let mut w = [0; N];
         w[0] = 65536;
         Self {
+            conditioned,
             site: [0; 5],
             pos: 0,
             last: [0; 256],
             length: [0; 256],
             history: 0,
+            split: [0; 3],
             counts: vec![[0; 2]; 1 << 20],
             weights: vec![w; 32],
             log,
@@ -104,6 +113,11 @@ impl Mix {
         let gap = (self.pos - self.last[f] + 1).ilog2() as usize;
         let l = (self.length[f] + 1).ilog2() as usize;
         let old = (self.pos - self.last[o] + 1).ilog2() as usize;
+        let [a, b, d] = if tag < 512 { self.split } else { [f, o, g] };
+        let age = |x: usize| (1 + self.pos - self.last[x]).ilog2() as usize;
+        let size = |x: usize| (1 + self.length[x]).ilog2() as usize;
+        let x = age(a);
+        let y = age(b);
         let keys = [
             0,
             f,
@@ -115,24 +129,43 @@ impl Mix {
             f * 16 + g,
             gap * 32 + l,
             old * 16 + g,
+            d,
+            d * 32 + y,
+            x * 32 + y,
+            size(a) * 32 + size(b),
+            d * 256 + a,
+            d * 256 + b,
+            d * 16 + g,
+            d * 64 + (h & 63),
         ];
-        self.predict(raw, p, expected, tag, keys)
+        if self.conditioned {
+            self.predict(raw, p, expected, tag, keys)
+        } else {
+            self.predict(
+                raw,
+                p,
+                expected,
+                tag,
+                std::array::from_fn::<_, 10, _>(|i| keys[i]),
+            )
+        }
     }
-    fn predict(
+    fn predict<const K: usize>(
         &mut self,
         raw: &mut impl Bits,
         p: u16,
         expected: bool,
         tag: usize,
-        keys: [usize; 10],
+        keys: [usize; K],
     ) -> bool {
         let mut x = [0; N];
         x[0] = self.log[p as usize];
         x[1] = 256;
         // Hash collisions share counts. Read all predictors before updating any.
-        let mut idx = [0; N - 2];
+        let mut idx = [0; K];
         for (i, key) in keys.into_iter().enumerate() {
-            let a = ((tag * 16 + i) as u32).wrapping_mul(0x9e3779b9) ^ (key as u32);
+            let a =
+                ((tag * K.next_power_of_two() + i) as u32).wrapping_mul(0x9e3779b9) ^ (key as u32);
             let j = (a.wrapping_mul(0x85ebca6b) >> 12) as usize;
             idx[i] = j;
             let [a, b] = self.counts[j].map(u32::from);
@@ -168,7 +201,7 @@ impl Mix {
 }
 
 fn rows(raw: &mut impl Bits, data: &mut [u8], stride: usize) {
-    let mut m = Mix::new();
+    let mut m = Mix::new(false);
     let mut left = 0usize;
     for i in 0..data.len() {
         // Three packed bytes center a seven-bit window even across byte edges.
@@ -262,11 +295,11 @@ mod tests {
                 expected
             }
         }
-        let mut m = Mix::new();
+        let mut m = Mix::new(false);
         let mut trace = Trace(0xcbf29ce484222325);
         for i in 0..4096 {
             let p = [1, 2048, 769, 4095, 3821, 2043, 1917, 375][i % 8];
-            let keys = std::array::from_fn(|j| i / (j + 1) % 5);
+            let keys: [usize; 10] = std::array::from_fn(|j| i / (j + 1) % 5);
             m.predict(&mut trace, p, (13 * i + i / 27) % 17 < 6, 513, keys);
         }
         assert_eq!(trace.0, 0xc253bbe9adca5283);
@@ -287,7 +320,7 @@ mod tests {
     }
     #[test]
     fn frequency_inverse_is_monotone_and_in_range() {
-        let m = Mix::new();
+        let m = Mix::new(false);
         assert_eq!((m.inv[0], m.inv[3072], m.inv[6144]), (1, 2048, 4095));
         assert!(m.inv.windows(2).all(|p| p[0] <= p[1]));
         assert!(m.log.windows(2).all(|p| p[0] <= p[1]));
