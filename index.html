@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compression benchmarks · TAK Pack</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+<script defer src="https://cdn.plot.ly/plotly-basic-3.1.0.min.js"></script>
+</head>
+<body>
+<header id="results">
+<nav><div class="wrap">
+<a class="brand" href="#results"><svg viewBox="0 0 34 36" width="32" height="34" aria-hidden="true"><path fill="#65e8c1" d="M1 9 17 1l16 8-16 8z"/><path fill="#2ab99e" d="m1 14 16 8 16-8v5l-16 8-16-8z"/><path fill="#65e8c1" d="m1 23 16 8 16-8v4l-16 8-16-8z"/></svg>TAK Pack</a>
+<a href="#results" class="active">Benchmarks</a><a href="#history">RFC history</a><a href="#milestones">Milestones</a><a href="#method">Methodology</a>
+<a class="git" href="https://github.com/403-html/tak">GitHub</a>
+</div></nav>
+<div class="wrap hero">
+<canvas aria-hidden="true"></canvas>
+<div class="eyebrow"><i></i> Research snapshot &nbsp; / &nbsp; 13 Dec 2026</div>
+<h1>Compression benchmarks</h1>
+<p>How TAK Pack compares with other lossless compressors.</p>
+<label class="colors">Chart colors <select id="palette"><option value="standard">Standard (teal)</option><option value="contrast">Colorblind-friendly (blue)</option></select></label>
+</div>
+</header>
+<main class="wrap">
+<noscript>Enable JavaScript for the comparison or <a href="https://github.com/403-html/tak/blob/main/research/experiments/2026-12-13-global-sort.md">read the results</a>.</noscript>
+<section class="stats" aria-label="TAK results">
+<div class="dataset">
+<div role="group" aria-label="Dataset"><button aria-pressed="true">enwik9</button><button aria-pressed="false">Calgary</button></div>
+<span id="input"></span>
+</div>
+<div class="metrics" aria-live="polite"></div>
+</section>
+<section class="panel">
+<div class="top"><h2>Compressor comparison</h2>
+<div class="views" role="group" aria-label="View">
+<button title="Chart" aria-label="Chart" aria-pressed="true"><svg viewBox="0 0 20 20"><path d="M3 4h14M3 10h8M3 16h11"/></svg></button>
+<button title="Table" aria-label="Table" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="1"/><path d="M2 8h16M2 13h16M8 3v14"/></svg></button></div>
+</div>
+<div class="toolbar">
+<div role="group" aria-label="Rank by" class="tabs"><button aria-pressed="true">File size</button><button aria-pressed="false">Encode</button><button aria-pressed="false">Decode</button><button aria-pressed="false">Peak RAM</button></div>
+<span id="direction"></span>
+</div>
+<div id="bars" aria-label="Ranked comparison" aria-live="polite"></div>
+<div id="grid" tabindex="0" role="region" aria-label="Exact measurements" hidden></div>
+<p class="foot" id="note"></p>
+</section>
+<section class="panel" id="history">
+<div class="top">
+<h2>RFC history</h2>
+<div class="range" role="group" aria-label="Records shown"><button aria-pressed="true">Latest 8</button><button aria-pressed="false">All</button></div>
+</div>
+<div class="toolbar">
+<div role="group" aria-label="History dataset" class="tabs corpus"><button aria-pressed="true">enwik9</button><button aria-pressed="false">Calgary</button></div>
+<span id="count"></span>
+</div>
+<div class="axis-label">Compressed size</div>
+<div id="trend" aria-hidden="true"></div>
+<div class="axis-label horizontal">RFC</div>
+<div id="best"></div>
+<details><summary>Exact sizes and RFC links</summary><div id="timeline"></div></details>
+<p class="foot" id="scope"></p>
+</section>
+<section class="panel" id="milestones">
+<div class="top"><h2>Milestones</h2><strong class="stamp">M2e reached</strong></div>
+<p>TAK needs <b id="gap"></b> fewer bytes on enwik9 to beat Kanzi TPAQX on both datasets.</p>
+<div id="track"></div>
+<p class="foot">The line shows enwik9 size in decimal MB. Smaller files move right. M2a–M2g and M3a require a win on both datasets.</p>
+<details><summary>Compressor checkpoints</summary><div id="steps"></div></details>
+</section>
+<section class="panel" id="method">
+<h2>Methodology</h2>
+<p>TAK AUTO6 is a research encoder. The public CLI uses a different format. Both TAK outputs restored every byte exactly. File sizes include headers and required metadata. Executables are excluded.</p>
+<p>enwik9 is one 1,000,000,000-byte file. Calgary totals 18 independently encoded files. Speeds use original bytes per second. Peak RAM is the higher of the encode and decode process peaks. It excludes temporary storage.</p>
+<p>These runs used different hosts and memory limits. TAK and the xz references include byte comparison in decode time. The checkpoint comparators timed it separately. TAK timings come from single runs on a shared host. Use the timings as context only.</p>
+<div id="links"></div>
+</section>
+<footer> <a href="#results">Back to top ↑</a></footer>
+</main>
+</body></html>
