@@ -42,6 +42,7 @@ enum Profile {
     OddsChain,
     ExtendedChain,
     Prefix,
+    SplitJoint,
     WideJoint,
     WideProduct,
     MixJoint,
@@ -77,6 +78,7 @@ impl Profile {
             "RBC1" => Ok(Self::Raster),
             "LMP2" => Ok(Self::WideProduct),
             "PFX1" => Ok(Self::Prefix),
+            "RSJ1" => Ok(Self::SplitJoint),
             "LMJ2" => Ok(Self::WideJoint),
             "LMJ1" => Ok(Self::MixJoint),
             "LMP1" => Ok(Self::MixProduct),
@@ -171,7 +173,7 @@ impl Profile {
 
     fn predictor(self) -> Self {
         match self {
-            Self::WideJoint => Self::MixJoint,
+            Self::WideJoint | Self::SplitJoint => Self::MixJoint,
             Self::WideProduct => Self::MixProduct,
             _ => self,
         }
@@ -181,7 +183,7 @@ impl Profile {
         if matches!(self, Self::Prefix) {
             return 1 << 20;
         }
-        if matches!(self, Self::WideJoint | Self::WideProduct) {
+        if matches!(self, Self::WideJoint | Self::WideProduct | Self::SplitJoint) {
             return 200_000_000;
         }
         if matches!(
@@ -260,6 +262,7 @@ trait Bits {
     fn end_rank(&mut self, _symbol: u8, _length: usize) {}
     #[cfg(disagreement_probe)]
     fn end_length(&mut self, _symbol: u8, _length: usize) {}
+    fn split(&mut self, _left: u8, _right: u8, _depth: usize) {}
     fn completed(&mut self, _rank: usize, _length: usize, _byte: u8) {}
     fn fine_history(
         &mut self,
@@ -753,6 +756,9 @@ impl<B: Bits> Calibrated<B> {
 }
 
 impl<B: Bits> Bits for Calibrated<B> {
+    fn split(&mut self, l: u8, r: u8, d: usize) {
+        self.raw.split(l, r, d);
+    }
     fn context(&mut self, tag: usize, front: u8, older: u8, third: u8, geometry: usize) {
         self.raw.context(tag, front, older, third, geometry);
         if let Some(model) = &mut self.contexts {
@@ -1370,6 +1376,12 @@ impl Runs {
                 self.order[2],
                 self.rank_log.min(3) * 4 + self.length_log.min(3),
             );
+            let mid = (2usize << level) - usize::from(self.first);
+            coder.split(
+                self.order[(mid - 1).min(255)],
+                self.order[mid.min(255)],
+                level,
+            );
             let general = &mut self.rank_magnitude[context * 9 + level];
             let bit = if let Some(model) = self.returns.as_mut().filter(|_| level == 0) {
                 let state = self.rank_log.min(3) * 4 + self.length_log.min(3);
@@ -1399,6 +1411,12 @@ impl Runs {
                 self.order[1],
                 self.order[2],
                 self.rank_log.min(3) * 4 + self.length_log.min(3),
+            );
+            let mid = ((2 * prefix + 1) << shift) - usize::from(self.first);
+            coder.split(
+                self.order[(mid - 1).min(255)],
+                self.order[mid.min(255)],
+                shift,
             );
             let general = &mut self.rank_bits[context * 512 + prefix];
             let expected = value & (1 << shift) != 0;
@@ -1508,11 +1526,15 @@ fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8
     if matches!(profile, Profile::Prefix) {
         return prefix_mix::encode(input);
     }
+    let split = matches!(profile, Profile::SplitJoint);
     let profile = profile.predictor();
     if matches!(profile, Profile::Raster) {
         return run_mix::encode_rows(input);
     }
-    let mut coder = Calibrated::new(run_mix::Wrapper::new(Encoder::new(), profile), profile);
+    let mut coder = Calibrated::new(
+        run_mix::Wrapper::new(Encoder::new(), profile, split),
+        profile,
+    );
     encode_runs(input, profile, trace, &mut coder);
     coder.raw.raw.finish()
 }
@@ -1592,11 +1614,15 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
     if matches!(profile, Profile::Prefix) {
         return prefix_mix::decode(input, size);
     }
+    let split = matches!(profile, Profile::SplitJoint);
     let profile = profile.predictor();
     if matches!(profile, Profile::Raster) {
         return run_mix::decode_rows(input, size);
     }
-    let mut coder = Calibrated::new(run_mix::Wrapper::new(Decoder::new(input), profile), profile);
+    let mut coder = Calibrated::new(
+        run_mix::Wrapper::new(Decoder::new(input), profile, split),
+        profile,
+    );
     let mut model = Runs::new(profile);
     let mut output = Vec::with_capacity(size);
     while output.len() != size {
@@ -1941,6 +1967,7 @@ mod tests {
             Profile::OddsFixed,
             Profile::OddsSmooth,
             Profile::OddsChain,
+            Profile::SplitJoint,
             Profile::MixJoint,
             Profile::MixProduct,
             Profile::ExtendedChain,

@@ -62,6 +62,18 @@ class WideRuns(unittest.TestCase):
 
 
 class PrefixSelection(unittest.TestCase):
+    def test_rank_split_selection(self):
+        path = Path("anonymous")
+        for size, method in [(1 << 20, b"PFX1"), (200_000_000, b"LMJ2"),
+                             (200_000_001, b"RSJ3")]:
+            with patch.object(Path, "stat") as stat, patch.object(
+                wide.base, "select_profile", return_value=b"LMJ2"
+            ):
+                stat.return_value.st_size = size
+                self.assertEqual(wide.select(path, b"AUTO5"), method)
+        with patch.object(wide.base, "select_profile", return_value=b"RBC1"):
+            self.assertEqual(wide.select(path, b"AUTO5"), b"RBC1")
+
     def test_limit_and_raster_precedence(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "anonymous"

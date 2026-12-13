@@ -14,7 +14,7 @@ BLOCK = 500_000_000
 PIECE = 125_000_000
 INFO = struct.Struct("<II")
 SIZE = struct.Struct("<I")
-METHODS = {b"LMJ3": "LMJ2", b"LMP3": "LMP2"}
+METHODS = {b"LMJ3": "LMJ2", b"LMP3": "LMP2", b"RSJ3": "RSJ1"}
 
 
 def transfer(src, dst, size):
@@ -29,13 +29,15 @@ def transfer(src, dst, size):
 
 
 def select(source, option):
-    if option not in (b"AUTO3", b"PROD3", b"AUTO4"):
+    if option not in (b"AUTO3", b"PROD3", b"AUTO4", b"AUTO5"):
         return option
     if base.select_profile(source) == b"RBC1":
         return b"RBC1"
-    if option == b"AUTO4":
+    if option in (b"AUTO4", b"AUTO5"):
         if source.stat().st_size <= base.BLOCK_SIZES[b"PFX1"]:
             return b"PFX1"
+        if option == b"AUTO5" and source.stat().st_size > 200_000_000:
+            return b"RSJ3"
         option = b"AUTO3"
     if source.stat().st_size <= 200_000_000:
         return b"LMJ2" if option == b"AUTO3" else b"LMP2"
