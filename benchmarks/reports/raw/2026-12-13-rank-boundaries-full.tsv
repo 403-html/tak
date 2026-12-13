@@ -1,0 +1,2 @@
+trial	profile	panel	file	input_bytes	input_sha256	artifact_bytes	artifact_sha256	encode_seconds	encode_rss_kib	encode_user_s	encode_system_s	decode_compare_seconds	decode_rss_kib	decode_user_s	decode_system_s	exact
+AUTO5	AUTO5	full	enwik9	1000000000	159b85351e5f76e60cbe32e04c677847a9ecba3adc79addab6f4c6c7aa3744bc	168543534	72191f7b5908c54c31d3b720ca7d13c5693e217b397bcbbdec1900c2d5792680	1856.8074141279794	958496	1832.813668	12.978499	1946.142622482963	880928	1926.111465	18.00966	true

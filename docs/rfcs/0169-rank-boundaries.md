@@ -52,3 +52,8 @@ The stride separates adjacent tags. Initialize the eight added weights
 to zero. Apply the same dot product, update, clamp and collision rules
 to all 20 features. The absolute sum is at most 20 × 262144 × 3072,
 which fits i64. Old identifiers keep the original stride and weights.
+
+## Decision
+
+Retain RSJ3 for research. AUTO5 passed M2d with exact restoration
+on both datasets. [Evidence](../../research/experiments/2026-12-13-rank-boundaries.md)

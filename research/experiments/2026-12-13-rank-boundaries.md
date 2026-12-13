@@ -96,3 +96,45 @@ rasters. Use CPU 0 otherwise.
 
 [Screen data](../../benchmarks/reports/raw/2026-12-13-rank-boundaries-screen.tsv) ·
 [Transfer data](../../benchmarks/reports/raw/2026-12-13-rank-boundaries-transfer.tsv)
+
+## 6. Repeated transfer measurements
+
+| Trial | Bytes | Encode s | MB/s | Decode + cmp s | MB/s | Peak KiB encode / decode |
+|---|---:|---:|---:|---:|---:|---:|
+| LMJ3 | 300,452 | 5.256 | 0.153 | 5.927 | 0.135 | 19,020 / 18,884 |
+| RSJ3 | 300,034 | 4.713 | 0.170 | 3.517 | 0.228 | 19,016 / 18,892 |
+
+Use CPU 1 and the same assembler and XML pair. Alternate build order
+with LMJ3 first in even rounds. Discard round zero as warm-up. Take
+median summed seconds over rounds 1 to 5 and maximum measured RSS.
+The full enwik9 job shared the machine. These forced profiles test
+the model on smaller inputs where AUTO5 would select PFX1.
+[Paired records](../../benchmarks/reports/raw/2026-12-13-rank-boundaries-paired.tsv)
+
+![Transfer size versus speed and decoder peak](../../benchmarks/reports/2026-12-13-rank-boundaries-pareto.png)
+
+## 7. Full enwik9 and M2d
+
+| Trial | Bytes | Encode s | MB/s | Decode + cmp s | MB/s | Peak KiB encode / decode |
+|---|---:|---:|---:|---:|---:|---:|
+| AUTO4 historical | 168,732,554 | 711.024 | 1.406 | 779.640 | 1.283 | 958,496 / 880,804 |
+| AUTO5 | 168,543,534 | 1856.807 | 0.539 | 1946.143 | 0.514 | 958,496 / 880,928 |
+
+AUTO5 saved 189,020 bytes over AUTO4. It beat ZPAQ method 5 by
+47,207 bytes on enwik9 and 41,232 bytes on Calgary.
+Both results include the complete artifact and exclude the executable.
+Use the [checkpoint report](../../benchmarks/reports/2026-12-03-general-purpose-checkpoints.md)
+for comparator settings and costs. For M2e, Calgary already beats bsc
+by 128,791 bytes. A strict enwik9 win requires 4,337,737 fewer bytes.
+M3 requires 38,543,535 fewer bytes.
+
+This is one full run on CPU 0. The earlier AUTO4 run used a different
+session. Do not infer a speed change. The exact byte comparison passed.
+Use [PR 91](https://github.com/403-html/tak/pull/91) revision 2daac723,
+the AUTO5 option and the commands in section 5. The 522,720-byte model
+executable had SHA-256 ba1e820868eaf02fada7ad4f43c6ea2085ed5810fc063ddb2bd522a96031a5d9.
+The sorter and library are unchanged. Process limits exclude tmpfs.
+The existing sort bucket limit still applies. This is an experimental
+research profile. No new tensor model was tested.
+
+[Full record](../../benchmarks/reports/raw/2026-12-13-rank-boundaries-full.tsv)
