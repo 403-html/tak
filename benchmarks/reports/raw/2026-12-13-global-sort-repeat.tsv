@@ -1,0 +1,2 @@
+profile	file	input_bytes	input_sha256	artifact_bytes	artifact_sha256	encode_seconds	encode_rss_kib	encode_user_s	encode_system_s	matched_first_artifact
+AUTO6	enwik9	1000000000	159b85351e5f76e60cbe32e04c677847a9ecba3adc79addab6f4c6c7aa3744bc	163366700	095e753c363b1659cdfbb8c16d5f6efd5d31b7293aaf9400a277fe5cae774bd2	1033.1584000589999	1026848	1021.480518	7.970918	true

@@ -76,3 +76,9 @@ streams and the selection threshold. For the transfer test lower the
 block sizes to 1 and 2 MiB and the entropy extent to 256 KiB. Use the
 new index above 1 MiB. Compare bash and the shared MIME XML database
 over one warm-up and five alternating measured rounds.
+
+## 5. Decision
+
+Retain for maximum-compression research. AUTO6 passed M2e with exact
+restoration. The scaled transfer pair grew by 494 bytes. Keep the
+existing CLI behavior. [Evidence](../../research/experiments/2026-12-13-global-sort.md)
