@@ -1,31 +1,69 @@
-//! RFC 0161. Bounded suffix batches and a two-level inverse BWT index.
+//! RFCs 0161 and 0170. Bounded suffix batches and inverse BWT indexes.
+mod global_rank;
 use std::error::Error;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 
-const LIMIT: usize = 500_000_000;
+const LIMIT: usize = 1_000_000_000;
 const BATCH: usize = 120_000_000;
 const KEYS: usize = 256 * 257;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-fn sort(data: &[u8], mut out: impl Write) -> Result<usize> {
+fn sort(data: &[u8], out: impl Write) -> Result<usize> {
     let n = data.len();
     if !(1..=LIMIT).contains(&n) {
         return Err("invalid transform length".into());
     }
+    // Keep input and positions below 1.05 billion bytes in total.
+    let batch = BATCH.min((1_050_000_000 - n) / 4);
+    sort_batch(data, out, batch)
+}
+fn sort_batch(data: &[u8], mut out: impl Write, batch: usize) -> Result<usize> {
+    let n = data.len();
     let key =
         |i: usize| 257 * usize::from(data[i]) + data.get(i + 1).map_or(0, |&v| 1 + usize::from(v));
     let mut counts = vec![0usize; KEYS];
     for i in 0..n {
         counts[key(i)] += 1;
     }
-    if counts.iter().any(|&v| v > BATCH) {
-        return Err("suffix bucket exceeds encoder budget".into());
-    }
-    let mut order = vec![0u32; n.min(BATCH)];
+
+    let mut order = vec![0u32; n.min(batch)];
     let (mut start, mut done, mut primary) = (0, 0, 0);
     out.write_all(&[data[n - 1]])?;
     while start < KEYS {
+        // Split a heavy pair by its third symbol. End of input sorts first.
+        if counts[start] > batch {
+            let mut sub = [0usize; 257];
+            let third = |i: usize| data.get(i + 2).map_or(0, |&v| 1 + usize::from(v));
+            for i in 0..n {
+                if key(i) == start {
+                    sub[third(i)] += 1;
+                }
+            }
+            if sub.iter().any(|&v| v > batch) {
+                return Err("suffix bucket exceeds encoder budget".into());
+            }
+            let mut first = 0;
+            while first < 257 {
+                let mut last = first;
+                let mut len = 0;
+                while last < 257 && len + sub[last] <= batch {
+                    len += sub[last];
+                    last += 1;
+                }
+                let mut at = 0;
+                for i in 0..n {
+                    if key(i) == start && (first..last).contains(&third(i)) {
+                        order[at] = i as u32;
+                        at += 1;
+                    }
+                }
+                emit(&mut order[..len], data, &mut done, &mut primary, &mut out)?;
+                first = last;
+            }
+            start += 1;
+            continue;
+        }
         let mut end = start;
         let mut used = 0;
         while end < KEYS && used + counts[end] <= order.len() {
@@ -43,20 +81,31 @@ fn sort(data: &[u8], mut out: impl Write) -> Result<usize> {
         for k in start..end {
             let stop = if k + 1 == end { used } else { counts[k + 1] };
             let group = &mut order[counts[k]..stop];
-            group.sort_unstable_by(|&a, &b| data[a as usize..].cmp(&data[b as usize..]));
-            for &pos in group.iter() {
-                done += 1;
-                if pos == 0 {
-                    primary = done;
-                } else {
-                    out.write_all(&[data[pos as usize - 1]])?;
-                }
-            }
+            emit(group, data, &mut done, &mut primary, &mut out)?;
         }
         start = end;
     }
     out.flush()?;
     Ok(primary)
+}
+
+fn emit(
+    group: &mut [u32],
+    data: &[u8],
+    done: &mut usize,
+    primary: &mut usize,
+    out: &mut impl Write,
+) -> Result<()> {
+    group.sort_unstable_by(|&a, &b| data[a as usize..].cmp(&data[b as usize..]));
+    for &pos in group.iter() {
+        *done += 1;
+        if pos == 0 {
+            *primary = *done;
+        } else {
+            out.write_all(&[data[pos as usize - 1]])?;
+        }
+    }
+    Ok(())
 }
 
 const WIDTH: usize = 160;
@@ -105,12 +154,15 @@ impl Level {
 }
 fn inverse(
     mut input: impl Read + Seek,
-    mut out: impl Seek + Write,
+    out: impl Seek + Write,
     n: usize,
     primary: usize,
 ) -> Result<()> {
     if !(1..=LIMIT).contains(&n) || !(1..=n).contains(&primary) {
         return Err("invalid inverse extent".into());
+    }
+    if n > 500_000_000 {
+        return global_rank::inverse(input, out, n, primary);
     }
     let mut high = Level::default();
     high.pages.reserve_exact(n.div_ceil(WIDTH));
@@ -148,6 +200,20 @@ fn inverse(
         *slot = total;
         total += count as usize;
     }
+    restore(out, n, primary, buf, |i| {
+        let (h, j) = high.lookup(i);
+        let (l, rank) = low[h].lookup(j);
+        let c = h * 16 + l;
+        (c, base[c] + rank)
+    })
+}
+fn restore(
+    mut out: impl Seek + Write,
+    n: usize,
+    primary: usize,
+    mut buf: Vec<u8>,
+    lookup: impl Fn(usize) -> (usize, usize),
+) -> Result<()> {
     let mut row = 0;
     let mut end = n;
     while end > 0 {
@@ -156,11 +222,9 @@ fn inverse(
             if row == primary {
                 return Err("short inverse cycle".into());
             }
-            let (h, j) = high.lookup(row - usize::from(row > primary));
-            let (l, rank) = low[h].lookup(j);
-            let c = h * 16 + l;
+            let (c, next) = lookup(row - usize::from(row > primary));
             *byte = c as u8;
-            row = base[c] + rank;
+            row = next;
         }
         out.seek(SeekFrom::Start(start as u64))?;
         out.write_all(&buf[..end - start])?;
@@ -234,6 +298,23 @@ mod tests {
             inverse(Cursor::new(&sorted), &mut original, data.len(), primary).unwrap();
             assert_eq!(original.into_inner(), data);
         }
+    }
+
+    #[test]
+    fn split_heavy_pairs_and_reject_oversized_triples() {
+        let mut data = Vec::new();
+        for c in 1..=100 {
+            data.extend([0, 0, c]);
+        }
+        data.extend([0, 0]);
+        let mut expected = Vec::new();
+        let mut actual = Vec::new();
+        assert_eq!(
+            sort(&data, &mut expected).unwrap(),
+            sort_batch(&data, &mut actual, 8).unwrap()
+        );
+        assert_eq!(actual, expected);
+        assert!(sort_batch(&[0; 32], Vec::new(), 8).is_err());
     }
 
     #[test]
