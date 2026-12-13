@@ -94,15 +94,13 @@ proportion to each change. Cross-platform behavior must remain covered by CI.
   measured, say that it is unmeasured and do not extrapolate from another
   corpus.
 - When an accepted complete artifact becomes the best measured TAK result,
-  update the README benchmark table, performance line, result link, and exact
-  distance-to-goal figures in the same change. Do not leave the README pointing
-  to a superseded profile. Keep one TAK row per corpus. Preserve earlier
-  profiles in the linked experiment reports. Sort the README comparison by
-  measured enwik9 artifact bytes, smallest first. Put unmeasured profiles last.
-- When a new full enwik9 result becomes the best, update the README milestone
-  image alt text and the position, label, and description in
-  `docs/enwik9-milestones.svg`. Use the complete artifact size and the formula
-  in the image source.
+  update the comparison, RFC history, speeds, memory, date, and evidence links
+  on the `pages` branch alongside the research change. Keep the README link.
+  Use one current TAK row per corpus. Sort each comparison by its selected
+  metric. Include only strict improvements in each corpus history.
+- Check the milestone marker, next checkpoint and exact distance to beat it
+  against complete artifact sizes on both datasets. Check the dashboard on
+  narrow and wide screens with and without Plotly.
 
 Follow `benchmarks/methodology/phase-1.md` for controlled comparisons.
 
