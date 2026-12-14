@@ -1,6 +1,7 @@
 """Small multi-piece tests with the actual standalone Rust executables."""
 
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -108,3 +109,45 @@ class PrefixSelection(unittest.TestCase):
             path.write_bytes(bytes(range(197)) * 300)
             self.assertEqual(wide.select(path, b"AUTO4"), b"RBC1")
             self.assertNotIn(b"AUTO4", wide.base.BLOCK_SIZES)
+
+
+class WrappedSelection(unittest.TestCase):
+    def test_line_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / "anonymous"
+            line = b"x" * 50 + b"\n"
+            with patch.object(wide.base, "select_profile", return_value=b"LMJ2"):
+                for data, method in [(line * 63, b"PFX1"),
+                                     (line * 32 + b"\n" * 32, b"PWR1"),
+                                     (line * 31 + b"\n" * 33, b"PFX1"),
+                                     (line * 64 + b"x" * (1 << 20), b"LMJ2")]:
+                    p.write_bytes(data)
+                    self.assertEqual(wide.select(p, b"AUTO9"), method)
+            with patch.object(wide.base, "select_profile", return_value=b"RBC1"):
+                self.assertEqual(wide.select(p, b"AUTO9"), b"RBC1")
+
+    @unittest.skipUnless(os.getenv("TAK_MODEL"), "Specify TAK_MODEL")
+    def test_direct_integrity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src, art, out = (root / n for n in ("in", "stream", "out"))
+            src.write_bytes(b"one two\nthree \n" * 50)
+            params = None, os.environ["TAK_MODEL"]
+            wide.base.encode(*params, src, art, root, b"PWR1")
+            data = art.read_bytes()
+            size = src.stat().st_size
+            wide.base.decode(*params, art, out, root, size)
+            self.assertEqual(out.read_bytes(), src.read_bytes())
+            for offset in (0, 12, 16, 20, 24, 28):
+                out.unlink()
+                bad = bytearray(data)
+                bad[offset] ^= 128
+                art.write_bytes(bad)
+                with tempfile.TemporaryDirectory() as scratch, self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    wide.base.decode(*params, art, out, Path(scratch), size)
+                self.assertEqual(out.stat().st_size, 0)
+            for stream, cap in [(data[:-1], size), (data, size - 1), (data + b"x", size)]:
+                out.unlink()
+                art.write_bytes(stream)
+                with self.assertRaises(ValueError):
+                    wide.base.decode(*params, art, out, root, cap)

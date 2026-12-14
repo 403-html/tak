@@ -42,6 +42,7 @@ enum Profile {
     OddsChain,
     ExtendedChain,
     Prefix,
+    Wrapped,
     SplitJoint,
     RankMass,
     RankSwitch,
@@ -79,6 +80,7 @@ impl Profile {
             "TCS9" => Ok(Self::OddsSmooth),
             "RBC1" => Ok(Self::Raster),
             "LMP2" => Ok(Self::WideProduct),
+            "PWR1" => Ok(Self::Wrapped),
             "PFX1" => Ok(Self::Prefix),
             "RMG0" => Ok(Self::RankSwitch),
             "RMA0" => Ok(Self::RankMass),
@@ -186,7 +188,7 @@ impl Profile {
     }
 
     fn max_block(self) -> usize {
-        if matches!(self, Self::Prefix) {
+        if matches!(self, Self::Prefix | Self::Wrapped) {
             return 1 << 20;
         }
         if matches!(
@@ -1538,6 +1540,8 @@ impl Runs {
 fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
     if matches!(profile, Profile::Prefix) {
         return prefix_mix::encode(input);
+    } else if matches!(profile, Profile::Wrapped) {
+        return prefix_mix::wrap::encode(input);
     }
     let method = profile;
     let profile = method.predictor();
@@ -1623,6 +1627,8 @@ fn encode_runs<B: Bits>(
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
     if matches!(profile, Profile::Prefix) {
         return prefix_mix::decode(input, size);
+    } else if matches!(profile, Profile::Wrapped) {
+        return prefix_mix::wrap::decode(input, size);
     }
     let method = profile;
     let profile = method.predictor();

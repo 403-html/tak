@@ -30,7 +30,26 @@ def transfer(src, dst, size):
     return crc
 
 
+def regular_lines(source):
+    """RFC 0180. Count only complete lines in the prefix."""
+    with source.open("rb") as stream:
+        sample = stream.read(65536)
+    lines = sample.split(b"\n")[:-1]
+    if len(lines) < 64:
+        return False
+    widths = [0] * 121
+    for line in lines:
+        if len(line) <= 120:
+            widths[len(line)] += 1
+    return any(2 * sum(widths[w-9:w+1]) >= len(lines) for w in range(40, 121))
+
+
 def select(source, option):
+    if option == b"AUTO9":
+        method = select(source, b"AUTO8")
+        if method == b"PFX1" and regular_lines(source):
+            return b"PWR1"
+        return method
     if option == b"AUTO8":
         method = select(source, b"AUTO7")
         return b"RMG1" if method == b"RMA1" else method
