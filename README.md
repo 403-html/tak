@@ -25,9 +25,10 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 ## Research and development
 
-[Field prediction experiments](research/experiments/2026-12-14-nested.md)
-compare the size-first AUTO10 research profile with the faster AUTO9
-profile on small files. Both use the same large-file method.
+[LEAN12](research/experiments/2026-12-14-lean.md) beat ZPAQ method 5
+on size and median encode and decode time for all 18 Calgary files.
+[AUTO10](research/experiments/2026-12-14-nested.md) still produces the
+smallest Calgary total. Both research profiles use the same large-file method.
 
 - [Experiment reports](research/experiments/) document results, rejected approaches, and reproduction steps.
 - [Benchmark methodology](benchmarks/methodology/phase-1.md) and [raw measurements](benchmarks/reports/raw/) document how the evidence was collected.

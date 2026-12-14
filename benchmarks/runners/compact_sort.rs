@@ -1,21 +1,23 @@
 //! RFCs 0161 and 0170. Bounded suffix batches and inverse BWT indexes.
 mod global_rank;
+mod packed_sort;
 use std::error::Error;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 
 const LIMIT: usize = 1_000_000_000;
+// Reserve 41 MB for fixed buffers, allocator overhead and the process.
+const WORK: usize = 959_000_000;
 const BATCH: usize = 120_000_000;
 const KEYS: usize = 256 * 257;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn sort(data: &[u8], out: impl Write) -> Result<usize> {
     let n = data.len();
-    if !(1..=LIMIT).contains(&n) {
+    if !(1..=900_000_000).contains(&n) {
         return Err("invalid transform length".into());
     }
-    // Keep input and positions below 1.05 billion bytes in total.
-    let batch = BATCH.min((1_050_000_000 - n) / 4);
+    let batch = BATCH.min((WORK - n) / 4);
     sort_batch(data, out, batch)
 }
 fn sort_batch(data: &[u8], mut out: impl Write, batch: usize) -> Result<usize> {
@@ -247,6 +249,10 @@ fn main() -> Result<()> {
     }
     let output = File::create_new(target)?;
     match (mode.as_str(), rest) {
+        (mode @ ("sort" | "packed"), []) if mode == "packed" || n > 900_000_000 => println!(
+            "{}",
+            packed_sort::sort(BufReader::new(input), n, BufWriter::new(output))?
+        ),
         ("sort", []) => {
             let mut data = vec![0; n];
             input.take(n as u64).read_exact(&mut data)?;
@@ -294,6 +300,12 @@ mod tests {
             let primary = sort(&data, &mut sorted).unwrap();
             assert_eq!(offsets[primary], 0);
             assert_eq!(sorted, expected);
+            let mut packed = Vec::new();
+            assert_eq!(
+                packed_sort::sort(&data[..], data.len(), &mut packed).unwrap(),
+                primary
+            );
+            assert_eq!(packed, expected);
             let mut original = Cursor::new(Vec::new());
             inverse(Cursor::new(&sorted), &mut original, data.len(), primary).unwrap();
             assert_eq!(original.into_inner(), data);

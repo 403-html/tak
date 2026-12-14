@@ -45,6 +45,9 @@ def regular_lines(source):
 
 
 def select(source, option):
+    if option == b"LEAN12":
+        method = select(source, b"AUTO9")
+        return {b"PFX1": b"LA12", b"PWR1": b"LW12"}.get(method, method)
     if option == b"AUTO10":
         method = select(source, b"AUTO9")
         return {b"PFX1": b"FLD1", b"PWR1": b"FLW1"}.get(method, method)
@@ -159,7 +162,7 @@ def wide_decode(runner, sorter, source, target, scratch, limit):
 def main():
     mode, shared, runner, sorter, src, dst, arg = sys.argv[1:]
     source, target = Path(src), Path(dst)
-    with TemporaryDirectory(dir="/dev/shm") as directory:
+    with TemporaryDirectory() as directory:
         scratch = Path(directory)
         if mode == "encode":
             magic = select(source, arg.encode("ascii"))
