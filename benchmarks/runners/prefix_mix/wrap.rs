@@ -1,20 +1,23 @@
 //! RFC 0180. Encode spaces and line feeds together, then restore the breaks.
 use super::{Bits, Decoder, Encoder, hash, odds_tables, process};
 
-pub(crate) fn encode(data: &[u8]) -> Vec<u8> {
+pub(crate) fn encode<const FIELDS: bool>(data: &[u8]) -> Vec<u8> {
     let mut coder = Encoder::new();
     let mut folded: Vec<u8> = data
         .iter()
         .map(|&b| if b == b'\n' { b' ' } else { b })
         .collect();
-    process(&mut coder, &mut folded);
+    process::<FIELDS>(&mut coder, &mut folded);
     separators(&mut coder, &mut folded, Some(data));
     coder.finish()
 }
-pub(crate) fn decode(payload: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn decode<const FIELDS: bool>(
+    payload: &[u8],
+    size: usize,
+) -> Result<Vec<u8>, &'static str> {
     let mut coder = Decoder::new(payload);
     let mut out = vec![0; size];
-    process(&mut coder, &mut out);
+    process::<FIELDS>(&mut coder, &mut out);
     if out.contains(&b'\n') {
         return Err("line feed in folded data");
     }
@@ -111,10 +114,10 @@ mod tests {
             0x61, 0x1f, 0x53, 0xe4, 0x48, 0xb0, 0xd5, 0x6e, 0xa8, 0x04, 0x38,
         ];
         let input = b"a\n  b\n\xff a ";
-        assert_eq!(decode(&v, input.len()).unwrap(), input);
-        assert!(decode(&v[..4], input.len()).is_err());
+        assert_eq!(decode::<false>(&v, input.len()).unwrap(), input);
+        assert!(decode::<false>(&v[..4], input.len()).is_err());
         assert_eq!(
-            decode(&super::super::encode(b"\n"), 1),
+            decode::<false>(&super::super::encode::<false>(b"\n"), 1),
             Err("line feed in folded data")
         );
     }
@@ -126,6 +129,9 @@ mod tests {
         data.extend([0xff; 256]);
         data.push(10);
         data.extend(0..=255);
-        assert_eq!(decode(&encode(&data), data.len()).unwrap(), data);
+        assert_eq!(
+            decode::<false>(&encode::<false>(&data), data.len()).unwrap(),
+            data
+        );
     }
 }
