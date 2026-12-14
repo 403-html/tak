@@ -1,8 +1,8 @@
-// AUTO6 snapshot. Each measurement holds complete bytes, encode and decode
+// AUTO8 snapshot. Each measurement holds complete bytes, encode and decode
 // MB/s, then peak encode and decode RSS in KiB. Null means unmeasured.
 const rows = [
+  ["TAK AUTO8", [161628789,0.620,0.602,1026844,860832], [677023,.216,.218,107712,106948]],
   ["Kanzi TPAQX", [161713452,1.909,1.874,3375976,3016728], [731722,.078,.085,1205196,1203772], "M2f"],
-  ["TAK AUTO6", [163366700,.998,1.031,1026720,860960], [677023,.182,.188,107556,106676]],
   ["libbsc", [164205798,7.518,15.783,4666372,4614032], [805814,10.010,10.289,11904,11904], "M2e"],
   ["ZPAQ method 5", [168590741,.293,.289,1022136,944152], [718255,.326,.336,92972,92868], "M2d"],
   ["lrzip + ZPAQ", [169690184,.435,.428,1964216,991824], [730326,.211,.241,230068,227908], "M2c"],
@@ -14,7 +14,7 @@ const rows = [
   ["gzip -9", [322591988,13.143,98.005,9216,9216], [1059335]],
   ["ZPAQ max6", null, null, "M2g"], ["PAQ8PX", null, null, "M3a"]
 ];
-const tak = rows.find(row=>row[0]==="TAK AUTO6"), raw = [0,1000000000,3251493];
+const tak = rows.find(row=>row[0]==="TAK AUTO8"), raw = [0,1000000000,3251493];
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString("en-US");
 let dataset = 1, metric = 0, table = false;
@@ -101,11 +101,11 @@ const milestones=["Smaller than gzip","Smaller than xz","Lower storage costs","S
 $("#track").innerHTML=[322,197,130,107.5,89].map((n,i)=>
   '<div title="'+milestones[i]+'" class="tick '+(i<2?"done":"")+'" style="left:'+position(n)+'"><b>M'+(i+1)+'</b><br>'+(i===3?"105–110":n)+' MB</div>').join("")+
   '<b class="pin" style="left:'+mark+'">TAK '+(tak[1][0]/1e6).toFixed(2)+' MB</b>';
-$("#gap").textContent=fmt(tak[1][0]-rows.find(row=>row[3]==="M2f")[1][0]+1);
+$("#gap").textContent=fmt(tak[1][0]-129999999);
 $("#steps").innerHTML=rows.filter(r=>r[3]).sort((a,b)=>a[3].localeCompare(b[3])).map(r=>
   "<p><b>"+r[3]+"</b>"+r[0]+"<span>"+(!r[1]?"Unmeasured":r[1][0]>tak[1][0]&&r[2][0]>tak[2][0]?"Reached":"Pending")+"</span></p>").join("");
 $("#links").innerHTML=Object.entries({
-  "TAK report":"research/experiments/2026-12-13-global-sort.md",
+  "TAK report":"research/experiments/2026-12-13-rank-mass.md",
   "Competitor runs":"benchmarks/reports/2026-12-03-general-purpose-checkpoints.md",
   "xz settings":"research/experiments/2026-12-01-enwik9-xz-references.md",
   "Calgary xz":"research/experiments/2026-11-30-raster-column-scan.md",
@@ -186,6 +186,8 @@ const records = [
   ["0163-prefix-experts", "Prefix experts", null, 677023],
   ["0169-rank-boundaries", "Rank boundaries", 168543534, null],
   ["0170-global-sort", "Global suffix sort", 163366700, null],
+  ["0171-rank-mass", "Rank interval evidence", 161967067, null],
+  ["0174-predictor-switch", "Predictor switching", 161628789, null],
 ];
 let expanded=false;
 const palette=$("#palette");
