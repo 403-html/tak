@@ -6,7 +6,14 @@ single-file artifacts. enwik9 uses one artifact. Evaluate the same candidate
 settings or the same general-purpose selection policy on both, including
 all metadata and reporting selection costs. Record both corpus results
 even when only one passes. The existing M1–M5 thresholds use decimal MB
-on enwik9. M3a follows M3 because 124.70 MB is below 130 MB.
+on enwik9. ZPAQ max6 (M2g) is the last locally measured comparator.
+See the [laptop results](2026-12-14-max6.md) for both corpora.
+
+PAQ8PX (formerly M3a) and later specialist compressors are published
+references only. Keep them outside local rankings and checkpoint decisions.
+Cite the original source, corpus, version, settings, accounting convention
+and available time and memory data. Mark missing measurements explicitly.
+Never infer Calgary results or a speed advantage from published enwik9 sizes.
 
 Checkpoint identifiers follow the historical enwik9 reference order.
 Use our local verified bytes for head-to-head comparisons. The historical
@@ -26,7 +33,14 @@ approximate and refer to the published profiles.
 | M2e | libbsc / bsc | 163,884,462 | 5 | Specialist library and CLI | 3.4.1, -b1000 -e2 |
 | M2f | Kanzi TPAQX | 161,690,495 | 3.1 | Cross-platform CLI | Kanzi C++ 2.6.0, 1024M, RLT+TEXT+UTF and TPAQX |
 | M2g | ZPAQ custom max6 | 142,252,605 | 14 | Specialist configuration | 6.42, s10.0.5fmax6 |
-| M3a | PAQ8PX | 124,696,410 | 28.15 | Research compressor | v206fix1, -12L |
+
+## Published specialist references
+
+The Large Text Compression Benchmark lists PAQ8PX v206fix1 with
+`-12L` at 124,696,410 compressed bytes on enwik9 and approximately
+28.15 GB of RAM. This historical file size excludes the executable.
+There are no verified local Calgary, throughput or memory measurements
+for this profile. See the source for its timing conditions.
 
 [Published profiles and accounting](https://mattmahoney.net/dc/text.html)
 
@@ -72,20 +86,13 @@ taskset -c 1 python3 benchmarks/runners/checkpoint_baselines.py ppmd /path/to/7z
 Use the profile keys ppmd, bzip3, lrzip, zpaq5, bsc or kanzi with the
 corresponding executable. The runner contains the exact CLI options for
 both directions. Build bsc from libbsc commit
-6542faafd0c235975e77e219c77f8227f770fe91. The high-memory profiles
-remain open on both corpora. The max6 screen ran out of memory and the
-PAQ8PX encoder reported out of memory and its partial artifact failed byte comparison.
-Neither produced a verified size. On a suitable Linux or WSL2 host, use
-the same runner, input digests and accounting, set --address-limit-gib
-to suit available memory, and choose a scratch directory with enough
-space for a complete artifact and its decoded output. Repeat TAK on
-that host for speed comparisons.
+6542faafd0c235975e77e219c77f8227f770fe91. Both high-memory profiles failed the initial
+7 GiB screen. Max6 ran out of memory. PAQ8PX reported out of memory
+and its partial artifact failed byte comparison. Neither attempt qualified.
+The later [max6 run](2026-12-14-max6.md) used a 16 GiB cap and passed.
+Keep the earlier failure for the record.
 
-For max6 use ZPAQ 6.42, profile key max6 and --config pointing to
-max6.cfg (SHA-256 e1158be50f87a97152067b0e9e6118babf650dff0c287b644d0e88fd3efa32ad).
-For PAQ8PX use profile key paq8px and v206fix1 commit
-c3650cee148f1b9a4357efcdc7d7de01914642a4. Its external reference
-profile enables an LSTM. TAK retains its neural-network-free, CPU-only
-decoder and existing research limits.
+The historical PAQ8PX profile used v206fix1 with an LSTM. TAK retains
+its neural-network-free, CPU-only decoder and existing research limits.
 
 [ZPAQ 6.42](https://mattmahoney.net/dc/zpaq642.zip) · [max6 configuration](https://mattmahoney.net/dc/max6.cfg) · [PAQ8PX source](https://github.com/hxim/paq8px/tree/c3650cee148f1b9a4357efcdc7d7de01914642a4)

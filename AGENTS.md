@@ -98,6 +98,9 @@ proportion to each change. Cross-platform behavior must remain covered by CI.
   on the `pages` branch alongside the research change. Keep the README link.
   Use one current TAK row per corpus. Sort each comparison by its selected
   metric. Include only strict improvements in each corpus history.
+- Use ZPAQ max6 (M2g) as the last local comparator. Keep PAQ8PX and
+  subsequent specialist results in a separate, sourced reference section.
+  Do not count published results as local wins or speed comparisons.
 - Check the milestone marker, next checkpoint and exact distance to beat it
   against complete artifact sizes on both datasets. Check the dashboard on
   narrow and wide screens with and without Plotly.
