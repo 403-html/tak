@@ -1,6 +1,7 @@
 // AUTO8 snapshot. Each measurement holds complete bytes, encode and decode
 // MB/s, then peak encode and decode RSS in KiB. Null means unmeasured.
 const rows = [
+  ["ZPAQ max6", [142252605,.296,.267,15713704,14737360], [714518,.049,.051,11053592,11054020], "M2g"],
   ["TAK AUTO8", [161628789,0.620,0.602,1026844,860832], [677023,.216,.218,107712,106948]],
   ["Kanzi TPAQX", [161713452,1.909,1.874,3375976,3016728], [731722,.078,.085,1205196,1203772], "M2f"],
   ["libbsc", [164205798,7.518,15.783,4666372,4614032], [805814,10.010,10.289,11904,11904], "M2e"],
@@ -12,7 +13,6 @@ const rows = [
   ["xz -9", [213370900,.713,50.546,690176,66432], [885716,1.836,40.260,61056,9088]],
   ["Zstandard -19", [235328939,.895,181.521,234496,12160], [921073]],
   ["gzip -9", [322591988,13.143,98.005,9216,9216], [1059335]],
-  ["ZPAQ max6", null, null, "M2g"], ["PAQ8PX", null, null, "M3a"]
 ];
 const tak = rows.find(row=>row[0]==="TAK AUTO8"), raw = [0,1000000000,3251493];
 const $ = s => document.querySelector(s);
@@ -101,11 +101,14 @@ const milestones=["Smaller than gzip","Smaller than xz","Lower storage costs","S
 $("#track").innerHTML=[322,197,130,107.5,89].map((n,i)=>
   '<div title="'+milestones[i]+'" class="tick '+(i<2?"done":"")+'" style="left:'+position(n)+'"><b>M'+(i+1)+'</b><br>'+(i===3?"105–110":n)+' MB</div>').join("")+
   '<b class="pin" style="left:'+mark+'">TAK '+(tak[1][0]/1e6).toFixed(2)+' MB</b>';
-$("#gap").textContent=fmt(tak[1][0]-129999999);
+const max6 = rows.find(row=>row[3]==="M2g");
+$("#gap").textContent=fmt(tak[1][0]-max6[1][0]+1);
+$("#margin").textContent=fmt(max6[2][0]-tak[2][0]);
 $("#steps").innerHTML=rows.filter(r=>r[3]).sort((a,b)=>a[3].localeCompare(b[3])).map(r=>
   "<p><b>"+r[3]+"</b>"+r[0]+"<span>"+(!r[1]?"Unmeasured":r[1][0]>tak[1][0]&&r[2][0]>tak[2][0]?"Reached":"Pending")+"</span></p>").join("");
 $("#links").innerHTML=Object.entries({
   "TAK report":"research/experiments/2026-12-13-rank-mass.md",
+  "ZPAQ max6":"benchmarks/reports/2026-12-14-max6.md",
   "Competitor runs":"benchmarks/reports/2026-12-03-general-purpose-checkpoints.md",
   "xz settings":"research/experiments/2026-12-01-enwik9-xz-references.md",
   "Calgary xz":"research/experiments/2026-11-30-raster-column-scan.md",
