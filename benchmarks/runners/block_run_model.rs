@@ -43,6 +43,8 @@ enum Profile {
     ExtendedChain,
     Prefix,
     SplitJoint,
+    RankMass,
+    RankSwitch,
     WideJoint,
     WideProduct,
     MixJoint,
@@ -78,6 +80,8 @@ impl Profile {
             "RBC1" => Ok(Self::Raster),
             "LMP2" => Ok(Self::WideProduct),
             "PFX1" => Ok(Self::Prefix),
+            "RMG0" => Ok(Self::RankSwitch),
+            "RMA0" => Ok(Self::RankMass),
             "RSJ1" => Ok(Self::SplitJoint),
             "LMJ2" => Ok(Self::WideJoint),
             "LMJ1" => Ok(Self::MixJoint),
@@ -173,7 +177,9 @@ impl Profile {
 
     fn predictor(self) -> Self {
         match self {
-            Self::WideJoint | Self::SplitJoint => Self::MixJoint,
+            Self::WideJoint | Self::RankSwitch | Self::RankMass | Self::SplitJoint => {
+                Self::MixJoint
+            }
             Self::WideProduct => Self::MixProduct,
             _ => self,
         }
@@ -183,7 +189,14 @@ impl Profile {
         if matches!(self, Self::Prefix) {
             return 1 << 20;
         }
-        if matches!(self, Self::WideJoint | Self::WideProduct | Self::SplitJoint) {
+        if matches!(
+            self,
+            Self::WideJoint
+                | Self::WideProduct
+                | Self::RankSwitch
+                | Self::RankMass
+                | Self::SplitJoint
+        ) {
             return 200_000_000;
         }
         if matches!(
@@ -1526,15 +1539,12 @@ fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8
     if matches!(profile, Profile::Prefix) {
         return prefix_mix::encode(input);
     }
-    let split = matches!(profile, Profile::SplitJoint);
-    let profile = profile.predictor();
+    let method = profile;
+    let profile = method.predictor();
     if matches!(profile, Profile::Raster) {
         return run_mix::encode_rows(input);
     }
-    let mut coder = Calibrated::new(
-        run_mix::Wrapper::new(Encoder::new(), profile, split),
-        profile,
-    );
+    let mut coder = Calibrated::new(run_mix::Wrapper::new(Encoder::new(), method), profile);
     encode_runs(input, profile, trace, &mut coder);
     coder.raw.raw.finish()
 }
@@ -1614,15 +1624,12 @@ fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'stat
     if matches!(profile, Profile::Prefix) {
         return prefix_mix::decode(input, size);
     }
-    let split = matches!(profile, Profile::SplitJoint);
-    let profile = profile.predictor();
+    let method = profile;
+    let profile = method.predictor();
     if matches!(profile, Profile::Raster) {
         return run_mix::decode_rows(input, size);
     }
-    let mut coder = Calibrated::new(
-        run_mix::Wrapper::new(Decoder::new(input), profile, split),
-        profile,
-    );
+    let mut coder = Calibrated::new(run_mix::Wrapper::new(Decoder::new(input), method), profile);
     let mut model = Runs::new(profile);
     let mut output = Vec::with_capacity(size);
     while output.len() != size {
@@ -1750,6 +1757,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::{Profile, decode, encode};
+
+    #[test]
+    fn interval_correction_vectors() {
+        let input = b"abracadabra! abracadabra!";
+        for (profile, payload) in [
+            (
+                Profile::SplitJoint,
+                &[
+                    248, 242, 230, 143, 94, 234, 52, 141, 141, 91, 46, 62, 209, 203, 71, 105, 128,
+                ][..],
+            ),
+            (
+                Profile::RankMass,
+                &[
+                    248, 242, 204, 152, 18, 150, 62, 3, 149, 21, 252, 252, 233, 226, 139, 129,
+                ][..],
+            ),
+            (
+                Profile::RankSwitch,
+                &[
+                    248, 242, 205, 179, 129, 5, 64, 75, 113, 242, 230, 187, 187, 167, 169, 175, 128,
+                ][..],
+            ),
+        ] {
+            assert_eq!(decode(payload, input.len(), profile).unwrap(), input);
+            assert_eq!(encode(input, profile, None), payload);
+        }
+    }
 
     #[test]
     fn sort_extent_only_changes_block_boundaries() {
@@ -1968,6 +2003,8 @@ mod tests {
             Profile::OddsSmooth,
             Profile::OddsChain,
             Profile::SplitJoint,
+            Profile::RankMass,
+            Profile::RankSwitch,
             Profile::MixJoint,
             Profile::MixProduct,
             Profile::ExtendedChain,

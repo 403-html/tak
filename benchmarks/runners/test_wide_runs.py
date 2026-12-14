@@ -40,8 +40,14 @@ class WideRuns(unittest.TestCase):
                     self.out.unlink()
 
     def test_rejection_before_emitting_bad_block(self):
+        for magic in (b"LMJ3", b"RMA1", b"RMG1"):
+            with self.subTest(method=magic):
+                self.check_invalid_block(magic)
+                self.art.unlink()
+
+    def check_invalid_block(self, magic):
         self.src.write_bytes(b"banana")
-        wide.wide_encode(*self.tools, self.src, self.art, self.root, b"LMJ3")
+        wide.wide_encode(*self.tools, self.src, self.art, self.root, magic)
         stream = self.art.read_bytes()
         for offset in (0, 4, 12, 16, 20):
             damaged = bytearray(stream)
@@ -83,6 +89,10 @@ class PrefixSelection(unittest.TestCase):
             ):
                 stat.return_value.st_size = size
                 self.assertEqual(wide.select(path, b"AUTO6"), method)
+                expected = b"RMA1" if method == b"RSJ4" else method
+                self.assertEqual(wide.select(path, b"AUTO7"), expected)
+                expected = b"RMG1" if method == b"RSJ4" else method
+                self.assertEqual(wide.select(path, b"AUTO8"), expected)
                 self.assertEqual(wide.select(path, b"AUTO5"), b"RSJ3")
 
     def test_limit_and_raster_precedence(self):
