@@ -43,6 +43,8 @@ enum Profile {
     ExtendedChain,
     Prefix,
     Wrapped,
+    Fields,
+    WrappedFields,
     SplitJoint,
     RankMass,
     RankSwitch,
@@ -80,6 +82,8 @@ impl Profile {
             "TCS9" => Ok(Self::OddsSmooth),
             "RBC1" => Ok(Self::Raster),
             "LMP2" => Ok(Self::WideProduct),
+            "FLD1" => Ok(Self::Fields),
+            "FLW1" => Ok(Self::WrappedFields),
             "PWR1" => Ok(Self::Wrapped),
             "PFX1" => Ok(Self::Prefix),
             "RMG0" => Ok(Self::RankSwitch),
@@ -188,7 +192,10 @@ impl Profile {
     }
 
     fn max_block(self) -> usize {
-        if matches!(self, Self::Prefix | Self::Wrapped) {
+        if matches!(
+            self,
+            Self::Prefix | Self::Wrapped | Self::Fields | Self::WrappedFields
+        ) {
             return 1 << 20;
         }
         if matches!(
@@ -1538,10 +1545,12 @@ impl Runs {
 }
 
 fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
-    if matches!(profile, Profile::Prefix) {
-        return prefix_mix::encode(input);
-    } else if matches!(profile, Profile::Wrapped) {
-        return prefix_mix::wrap::encode(input);
+    match profile {
+        Profile::Prefix => return prefix_mix::encode::<false>(input),
+        Profile::Fields => return prefix_mix::encode::<true>(input),
+        Profile::Wrapped => return prefix_mix::wrap::encode::<false>(input),
+        Profile::WrappedFields => return prefix_mix::wrap::encode::<true>(input),
+        _ => (),
     }
     let method = profile;
     let profile = method.predictor();
@@ -1625,10 +1634,12 @@ fn encode_runs<B: Bits>(
 }
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
-    if matches!(profile, Profile::Prefix) {
-        return prefix_mix::decode(input, size);
-    } else if matches!(profile, Profile::Wrapped) {
-        return prefix_mix::wrap::decode(input, size);
+    match profile {
+        Profile::Prefix => return prefix_mix::decode::<false>(input, size),
+        Profile::Fields => return prefix_mix::decode::<true>(input, size),
+        Profile::Wrapped => return prefix_mix::wrap::decode::<false>(input, size),
+        Profile::WrappedFields => return prefix_mix::wrap::decode::<true>(input, size),
+        _ => (),
     }
     let method = profile;
     let profile = method.predictor();

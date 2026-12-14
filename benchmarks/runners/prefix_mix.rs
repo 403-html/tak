@@ -1,11 +1,11 @@
 //! RFC 0163. Small-file bit contexts.
+mod fields;
 pub(super) mod wrap;
 use super::{Bits, Decoder, Encoder, run_mix::odds_tables};
 
 // Each context contributes log odds and a sign for pure counts.
 // The other inputs are a bias and two match features.
-const K: usize = 20;
-const N: usize = K * 2 + 3;
+const BASE: usize = 20;
 // RFC 0165. Split each 12-bit state across a byte and a shared
 // nibble. A byte-array tag keeps the whole tree aligned to one byte.
 #[derive(Clone, Copy, Default)]
@@ -79,9 +79,12 @@ fn hash(mut h: u32) -> u32 {
     h = h.wrapping_mul(0x846ca68b);
     h ^ (h >> 16)
 }
-fn lookup(table: &mut [Tree], key: u32, states: &[State]) -> usize {
-    let mask = table.len() - 1;
-    let i = key as usize & mask;
+fn lookup<const FIELDS: bool>(table: &mut [Tree], key: u32, states: &[State]) -> usize {
+    let i = if FIELDS {
+        ((u64::from(key) * table.len() as u64) >> 32) as usize
+    } else {
+        key as usize & (table.len() - 1)
+    };
     let tag = (key.rotate_left(2) as u16 ^ (key >> 16) as u16) | 1;
     let tag = tag.to_le_bytes();
     // A group of four adjacent entries shares a replacement policy.
@@ -109,11 +112,25 @@ fn lookup(table: &mut [Tree], key: u32, states: &[State]) -> usize {
     best
 }
 
-fn process(raw: &mut impl Bits, data: &mut [u8]) {
+fn process<const FIELDS: bool>(raw: &mut impl Bits, data: &mut [u8]) {
+    if FIELDS {
+        predict::<true, 28, 59>(raw, data);
+    } else {
+        predict::<false, 20, 43>(raw, data);
+    }
+}
+
+fn predict<const FIELDS: bool, const K: usize, const N: usize>(
+    raw: &mut impl Bits,
+    data: &mut [u8],
+) {
+    debug_assert_eq!(N, 2 * K + 3);
     let (log, inv) = odds_tables();
     let states = states(&log);
-    let mut table =
-        vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(1 << 15, 1 << 22)];
+    let mut fields = fields::Fields::default();
+    let mut calibration = FIELDS.then(|| fields::Calibration::new(&inv));
+    let cap = if FIELDS { 1 << 23 } else { 1 << 22 };
+    let mut table = vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(1 << 15, cap)];
     let mut weights = vec![[0i32; N]; 1024];
     // A PFX1 block has at most 2^20 bytes.
     let mut matches = vec![0u32; 1 << 19];
@@ -137,7 +154,8 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
                 _ => (),
             }
         }
-        let keys = [
+        let mut keys = [0; K];
+        keys[..BASE].copy_from_slice(&[
             0,
             f,
             pair,
@@ -158,7 +176,10 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
             word ^ older.rotate_left(9),
             h & 0xe0e0e0e0,
             (classes & 0xffffff) ^ pair,
-        ];
+        ]);
+        if FIELDS {
+            keys[BASE..].copy_from_slice(&fields.keys(pair, word));
+        }
         let slot = hash(h) as usize & (matches.len() - 1);
         if length == 0 {
             copy = matches[slot] as usize;
@@ -177,7 +198,7 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
             // A 15-node tree covers the next four binary decisions.
             if shift == 7 || shift == 3 {
                 for (i, key) in keys.iter().enumerate() {
-                    slots[i] = lookup(
+                    slots[i] = lookup::<FIELDS>(
                         &mut table,
                         hash(
                             key.wrapping_mul(263).wrapping_add(prefix as u32)
@@ -222,7 +243,14 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
                 dot += i64::from(a[k] + b[k] + c[k] + d[k]) * i64::from(x[k]);
             }
             let q = inv[((dot >> 16) + 3072).clamp(0, 6144) as usize];
-            let bit = raw.bit(&mut { q }, (data[pos] >> shift) & 1 != 0);
+            let mut freq = match &mut calibration {
+                Some(model) => model.predict(q, log[q as usize], ids, pair),
+                None => q,
+            };
+            let bit = raw.bit(&mut freq, (data[pos] >> shift) & 1 != 0);
+            if let Some(model) = &mut calibration {
+                model.update(q, bit);
+            }
             let err = if bit { 0 } else { 4096 } - i32::from(q);
             let delta = x.map(|v| err * v / 16384);
             for id in ids {
@@ -257,6 +285,9 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
             _ => 8,
         };
         classes = (classes << 4) | class;
+        if FIELDS {
+            fields.observe(b);
+        }
         if b.is_ascii_alphabetic() {
             word = word
                 .wrapping_mul(263)
@@ -268,15 +299,18 @@ fn process(raw: &mut impl Bits, data: &mut [u8]) {
         }
     }
 }
-pub(super) fn encode(data: &[u8]) -> Vec<u8> {
+pub(super) fn encode<const FIELDS: bool>(data: &[u8]) -> Vec<u8> {
     let mut coder = Encoder::new();
-    process(&mut coder, &mut data.to_vec());
+    process::<FIELDS>(&mut coder, &mut data.to_vec());
     coder.finish()
 }
-pub(super) fn decode(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+pub(super) fn decode<const FIELDS: bool>(
+    data: &[u8],
+    size: usize,
+) -> Result<Vec<u8>, &'static str> {
     let mut coder = Decoder::new(data);
     let mut out = vec![0; size];
-    process(&mut coder, &mut out);
+    process::<FIELDS>(&mut coder, &mut out);
     if coder.at > data.len() * 8 + 30 {
         return Err("truncated prefix payload");
     }
@@ -339,21 +373,58 @@ mod tests {
             0xf3, 0x6e, 0xb7, 0x63, 0xd0,
         ];
         let source = b"TAK mix. TAK mix.\0\xff";
-        assert_eq!(decode(&payload, source.len()).unwrap(), source);
-        assert!(decode(&payload[..8], source.len()).is_err());
+        assert_eq!(decode::<false>(&payload, source.len()).unwrap(), source);
+        assert!(decode::<false>(&payload[..8], source.len()).is_err());
     }
     #[test]
     fn copy_overlap_and_hash_replacement() {
         let mut data = b"ab".repeat(8192);
         data.extend((0..65536).map(|i| hash(i) as u8));
-        assert_eq!(decode(&encode(&data), data.len()).unwrap(), data);
+        assert_eq!(
+            decode::<false>(&encode::<false>(&data), data.len()).unwrap(),
+            data
+        );
         let states = states(&odds_tables().0);
         let mut table = [Tree::default(); 4];
         for i in 1..=4 {
-            let j = lookup(&mut table, i << 17, &states);
+            let j = lookup::<false>(&mut table, i << 17, &states);
             table[j].set(0, 1);
         }
-        let new = lookup(&mut table, 15 << 16, &states);
+        let new = lookup::<false>(&mut table, 15 << 16, &states);
         assert_eq!(table[new].get(0), 0);
+    }
+
+    #[test]
+    fn field_vectors() {
+        let input = b"x=[abc]; x=[abc];\nx=[def]; x=[abc];\n";
+        let payload = [
+            120, 39, 107, 10, 156, 29, 248, 80, 185, 229, 122, 171, 40, 243, 253, 18, 157, 182, 72,
+            49, 24, 1, 112, 176, 51, 181, 98, 101, 212,
+        ];
+        assert_eq!(decode::<true>(&payload, input.len()).unwrap(), input);
+        assert_eq!(encode::<true>(input), payload);
+        assert!(decode::<true>(&payload[..4], input.len()).is_err());
+        let payload = [
+            120, 39, 107, 10, 156, 29, 248, 80, 185, 229, 122, 171, 40, 243, 253, 18, 195, 54, 6,
+            214, 90, 57, 92, 74, 128, 154, 41, 224,
+        ];
+        assert_eq!(wrap::decode::<true>(&payload, input.len()).unwrap(), input);
+        assert_eq!(wrap::encode::<true>(input), payload);
+        assert!(wrap::decode::<true>(&payload[..4], input.len()).is_err());
+    }
+    #[test]
+    fn field_stack_and_binary_data() {
+        let mut data = b"[<({".repeat(90);
+        data.extend_from_slice(b"\n");
+        data.extend(b")]}>".repeat(100));
+        data.extend((0..8192).map(|i| hash(i) as u8));
+        assert_eq!(
+            decode::<true>(&encode::<true>(&data), data.len()).unwrap(),
+            data
+        );
+        assert_eq!(
+            wrap::decode::<true>(&wrap::encode::<true>(&data), data.len()).unwrap(),
+            data
+        );
     }
 }

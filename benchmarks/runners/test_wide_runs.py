@@ -112,6 +112,15 @@ class PrefixSelection(unittest.TestCase):
 
 
 class WrappedSelection(unittest.TestCase):
+    def test_field_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / "anonymous"
+            with patch.object(wide.base, "select_profile", return_value=b"LMJ2"):
+                for size, method in ((1 << 20, b"FLD1"), ((1 << 20) + 1, b"LMJ2")):
+                    p.write_bytes(b"x" * size)
+                    self.assertEqual(wide.select(p, b"AUTO10"), method)
+            self.assertNotIn(b"AUTO10", wide.base.BLOCK_SIZES)
+
     def test_line_gate(self):
         with tempfile.TemporaryDirectory() as directory:
             p = Path(directory) / "anonymous"
@@ -123,17 +132,25 @@ class WrappedSelection(unittest.TestCase):
                                      (line * 64 + b"x" * (1 << 20), b"LMJ2")]:
                     p.write_bytes(data)
                     self.assertEqual(wide.select(p, b"AUTO9"), method)
+                    fields = {b"PFX1": b"FLD1", b"PWR1": b"FLW1"}
+                    self.assertEqual(wide.select(p, b"AUTO10"), fields.get(method, method))
             with patch.object(wide.base, "select_profile", return_value=b"RBC1"):
                 self.assertEqual(wide.select(p, b"AUTO9"), b"RBC1")
+                self.assertEqual(wide.select(p, b"AUTO10"), b"RBC1")
 
     @unittest.skipUnless(os.getenv("TAK_MODEL"), "Specify TAK_MODEL")
     def test_direct_integrity(self):
+        for method in (b"PWR1", b"FLD1", b"FLW1"):
+            with self.subTest(method=method):
+                self.check_direct_integrity(method)
+
+    def check_direct_integrity(self, method):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             src, art, out = (root / n for n in ("in", "stream", "out"))
             src.write_bytes(b"one two\nthree \n" * 50)
             params = None, os.environ["TAK_MODEL"]
-            wide.base.encode(*params, src, art, root, b"PWR1")
+            wide.base.encode(*params, src, art, root, method)
             data = art.read_bytes()
             size = src.stat().st_size
             wide.base.decode(*params, art, out, root, size)
