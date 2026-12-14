@@ -112,8 +112,10 @@ fn lookup<const FIELDS: bool>(table: &mut [Tree], key: u32, states: &[State]) ->
     best
 }
 
-fn process<const FIELDS: bool>(raw: &mut impl Bits, data: &mut [u8]) {
-    if FIELDS {
+fn process<const FIELDS: bool, const LEAN: bool>(raw: &mut impl Bits, data: &mut [u8]) {
+    if LEAN {
+        predict::<false, 12, 27>(raw, data);
+    } else if FIELDS {
         predict::<true, 28, 59>(raw, data);
     } else {
         predict::<false, 20, 43>(raw, data);
@@ -129,7 +131,13 @@ fn predict<const FIELDS: bool, const K: usize, const N: usize>(
     let states = states(&log);
     let mut fields = fields::Fields::default();
     let mut calibration = FIELDS.then(|| fields::Calibration::new(&inv));
-    let cap = if FIELDS { 1 << 23 } else { 1 << 22 };
+    let cap = if FIELDS {
+        1 << 23
+    } else if K == 12 {
+        1 << 21
+    } else {
+        1 << 22
+    };
     let mut table = vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(1 << 15, cap)];
     let mut weights = vec![[0i32; N]; 1024];
     // A PFX1 block has at most 2^20 bytes.
@@ -155,7 +163,7 @@ fn predict<const FIELDS: bool, const K: usize, const N: usize>(
             }
         }
         let mut keys = [0; K];
-        keys[..BASE].copy_from_slice(&[
+        let all = [
             0,
             f,
             pair,
@@ -176,7 +184,35 @@ fn predict<const FIELDS: bool, const K: usize, const N: usize>(
             word ^ older.rotate_left(9),
             h & 0xe0e0e0e0,
             (classes & 0xffffff) ^ pair,
-        ]);
+        ];
+        // Class zero marks missing history. Classes six and seven are
+        // NUL and high bytes. Both sides know the last four classes.
+        let binary = K == 12 && (0..4).any(|j| matches!((classes >> (4 * j)) & 15, 6 | 7));
+        let contiguous = if binary {
+            5
+        } else if K == 12 {
+            7
+        } else {
+            9
+        };
+        if K == 12 {
+            // RFC 0199 retains byte orders 0..=6 and five class/word contexts.
+            for (dst, i) in keys
+                .iter_mut()
+                .zip([0, 1, 2, 3, 4, 5, 6, 12, 13, 14, 15, 19])
+            {
+                *dst = all[i];
+            }
+            if binary {
+                // RFC 0201. Replace two long orders and two word keys.
+                keys[5] = (h >> 8) & 255;
+                keys[6] = h & 0xe0e0e0e0;
+                keys[9] = h & 0xff00ff;
+                keys[10] = h & 0xff0000ff;
+            }
+        } else {
+            keys[..BASE].copy_from_slice(&all);
+        }
         if FIELDS {
             keys[BASE..].copy_from_slice(&fields.keys(pair, word));
         }
@@ -217,7 +253,7 @@ fn predict<const FIELDS: bool, const K: usize, const N: usize>(
                 let id = table[s].get(j);
 
                 let st = &states[id];
-                if i < 9 && id != 0 {
+                if i < contiguous && id != 0 {
                     depth = i + 1;
                 }
                 x[1 + 2 * i] = st.odds.into();
@@ -299,18 +335,18 @@ fn predict<const FIELDS: bool, const K: usize, const N: usize>(
         }
     }
 }
-pub(super) fn encode<const FIELDS: bool>(data: &[u8]) -> Vec<u8> {
+pub(super) fn encode<const FIELDS: bool, const LEAN: bool>(data: &[u8]) -> Vec<u8> {
     let mut coder = Encoder::new();
-    process::<FIELDS>(&mut coder, &mut data.to_vec());
+    process::<FIELDS, LEAN>(&mut coder, &mut data.to_vec());
     coder.finish()
 }
-pub(super) fn decode<const FIELDS: bool>(
+pub(super) fn decode<const FIELDS: bool, const LEAN: bool>(
     data: &[u8],
     size: usize,
 ) -> Result<Vec<u8>, &'static str> {
     let mut coder = Decoder::new(data);
     let mut out = vec![0; size];
-    process::<FIELDS>(&mut coder, &mut out);
+    process::<FIELDS, LEAN>(&mut coder, &mut out);
     if coder.at > data.len() * 8 + 30 {
         return Err("truncated prefix payload");
     }
@@ -367,21 +403,47 @@ mod tests {
     }
 
     #[test]
+    fn lean_binary_history_vectors() {
+        let input = b"abc\0xyz\xffabc\0xyz\xffabc\0xyz\xff\nabc xyz\n";
+        let payload = [
+            0x61, 0x61, 0x65, 0xa4, 0xf2, 0x11, 0xfb, 0x14, 0xf8, 0xf8, 0x32, 0x87, 0xcb, 0x83,
+            0x66, 0x35, 0x50, 0xf6, 0x7f, 0x65, 0x92, 0x65, 0xbf, 0xdd, 0x82, 0xa1, 0x2c, 0x71,
+            0x20,
+        ];
+        assert_eq!(decode::<false, true>(&payload, input.len()).unwrap(), input);
+        assert_eq!(encode::<false, true>(input), payload);
+        assert!(decode::<false, true>(&payload[..4], input.len()).is_err());
+        let payload = [
+            0x61, 0x61, 0x65, 0xa4, 0xf2, 0x11, 0xfb, 0x14, 0xf8, 0xf8, 0x32, 0x87, 0xcb, 0x83,
+            0x66, 0x35, 0x50, 0xf6, 0x7f, 0x65, 0x9a, 0xf7, 0xe7, 0x94, 0xb8, 0xf4, 0x38, 0x37,
+            0x60,
+        ];
+        assert_eq!(
+            wrap::decode::<false, true>(&payload, input.len()).unwrap(),
+            input
+        );
+        assert_eq!(wrap::encode::<false, true>(input), payload);
+        assert!(wrap::decode::<false, true>(&payload[..4], input.len()).is_err());
+    }
+    #[test]
     fn published_prefix_payload() {
         let payload = [
             0x54, 0x41, 0x1a, 0x64, 0xac, 0x46, 0x14, 0x80, 0x73, 0xb9, 0x28, 0x21, 0x1f, 0xa6,
             0xf3, 0x6e, 0xb7, 0x63, 0xd0,
         ];
         let source = b"TAK mix. TAK mix.\0\xff";
-        assert_eq!(decode::<false>(&payload, source.len()).unwrap(), source);
-        assert!(decode::<false>(&payload[..8], source.len()).is_err());
+        assert_eq!(
+            decode::<false, false>(&payload, source.len()).unwrap(),
+            source
+        );
+        assert!(decode::<false, false>(&payload[..8], source.len()).is_err());
     }
     #[test]
     fn copy_overlap_and_hash_replacement() {
         let mut data = b"ab".repeat(8192);
         data.extend((0..65536).map(|i| hash(i) as u8));
         assert_eq!(
-            decode::<false>(&encode::<false>(&data), data.len()).unwrap(),
+            decode::<false, false>(&encode::<false, false>(&data), data.len()).unwrap(),
             data
         );
         let states = states(&odds_tables().0);
@@ -401,16 +463,19 @@ mod tests {
             120, 39, 107, 10, 156, 29, 248, 80, 185, 229, 122, 171, 40, 243, 253, 18, 157, 182, 72,
             49, 24, 1, 112, 176, 51, 181, 98, 101, 212,
         ];
-        assert_eq!(decode::<true>(&payload, input.len()).unwrap(), input);
-        assert_eq!(encode::<true>(input), payload);
-        assert!(decode::<true>(&payload[..4], input.len()).is_err());
+        assert_eq!(decode::<true, false>(&payload, input.len()).unwrap(), input);
+        assert_eq!(encode::<true, false>(input), payload);
+        assert!(decode::<true, false>(&payload[..4], input.len()).is_err());
         let payload = [
             120, 39, 107, 10, 156, 29, 248, 80, 185, 229, 122, 171, 40, 243, 253, 18, 195, 54, 6,
             214, 90, 57, 92, 74, 128, 154, 41, 224,
         ];
-        assert_eq!(wrap::decode::<true>(&payload, input.len()).unwrap(), input);
-        assert_eq!(wrap::encode::<true>(input), payload);
-        assert!(wrap::decode::<true>(&payload[..4], input.len()).is_err());
+        assert_eq!(
+            wrap::decode::<true, false>(&payload, input.len()).unwrap(),
+            input
+        );
+        assert_eq!(wrap::encode::<true, false>(input), payload);
+        assert!(wrap::decode::<true, false>(&payload[..4], input.len()).is_err());
     }
     #[test]
     fn field_stack_and_binary_data() {
@@ -419,11 +484,11 @@ mod tests {
         data.extend(b")]}>".repeat(100));
         data.extend((0..8192).map(|i| hash(i) as u8));
         assert_eq!(
-            decode::<true>(&encode::<true>(&data), data.len()).unwrap(),
+            decode::<true, false>(&encode::<true, false>(&data), data.len()).unwrap(),
             data
         );
         assert_eq!(
-            wrap::decode::<true>(&wrap::encode::<true>(&data), data.len()).unwrap(),
+            wrap::decode::<true, false>(&wrap::encode::<true, false>(&data), data.len()).unwrap(),
             data
         );
     }

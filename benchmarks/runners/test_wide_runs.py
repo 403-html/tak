@@ -132,15 +132,18 @@ class WrappedSelection(unittest.TestCase):
                                      (line * 64 + b"x" * (1 << 20), b"LMJ2")]:
                     p.write_bytes(data)
                     self.assertEqual(wide.select(p, b"AUTO9"), method)
+                    lean = {b"PFX1": b"LA12", b"PWR1": b"LW12"}
+                    self.assertEqual(wide.select(p, b"LEAN12"), lean.get(method, method))
                     fields = {b"PFX1": b"FLD1", b"PWR1": b"FLW1"}
                     self.assertEqual(wide.select(p, b"AUTO10"), fields.get(method, method))
             with patch.object(wide.base, "select_profile", return_value=b"RBC1"):
                 self.assertEqual(wide.select(p, b"AUTO9"), b"RBC1")
                 self.assertEqual(wide.select(p, b"AUTO10"), b"RBC1")
+                self.assertEqual(wide.select(p, b"LEAN12"), b"RBC1")
 
     @unittest.skipUnless(os.getenv("TAK_MODEL"), "Specify TAK_MODEL")
     def test_direct_integrity(self):
-        for method in (b"PWR1", b"FLD1", b"FLW1"):
+        for method in (b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
             with self.subTest(method=method):
                 self.check_direct_integrity(method)
 

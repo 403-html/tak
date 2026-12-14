@@ -41,6 +41,8 @@ enum Profile {
     OddsSmooth,
     OddsChain,
     ExtendedChain,
+    Lean,
+    LeanWrapped,
     Prefix,
     Wrapped,
     Fields,
@@ -85,6 +87,8 @@ impl Profile {
             "FLD1" => Ok(Self::Fields),
             "FLW1" => Ok(Self::WrappedFields),
             "PWR1" => Ok(Self::Wrapped),
+            "LA12" => Ok(Self::Lean),
+            "LW12" => Ok(Self::LeanWrapped),
             "PFX1" => Ok(Self::Prefix),
             "RMG0" => Ok(Self::RankSwitch),
             "RMA0" => Ok(Self::RankMass),
@@ -194,7 +198,12 @@ impl Profile {
     fn max_block(self) -> usize {
         if matches!(
             self,
-            Self::Prefix | Self::Wrapped | Self::Fields | Self::WrappedFields
+            Self::Lean
+                | Self::LeanWrapped
+                | Self::Prefix
+                | Self::Wrapped
+                | Self::Fields
+                | Self::WrappedFields
         ) {
             return 1 << 20;
         }
@@ -1546,10 +1555,12 @@ impl Runs {
 
 fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
     match profile {
-        Profile::Prefix => return prefix_mix::encode::<false>(input),
-        Profile::Fields => return prefix_mix::encode::<true>(input),
-        Profile::Wrapped => return prefix_mix::wrap::encode::<false>(input),
-        Profile::WrappedFields => return prefix_mix::wrap::encode::<true>(input),
+        Profile::Lean => return prefix_mix::encode::<false, true>(input),
+        Profile::Prefix => return prefix_mix::encode::<false, false>(input),
+        Profile::Fields => return prefix_mix::encode::<true, false>(input),
+        Profile::LeanWrapped => return prefix_mix::wrap::encode::<false, true>(input),
+        Profile::Wrapped => return prefix_mix::wrap::encode::<false, false>(input),
+        Profile::WrappedFields => return prefix_mix::wrap::encode::<true, false>(input),
         _ => (),
     }
     let method = profile;
@@ -1635,10 +1646,12 @@ fn encode_runs<B: Bits>(
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
     match profile {
-        Profile::Prefix => return prefix_mix::decode::<false>(input, size),
-        Profile::Fields => return prefix_mix::decode::<true>(input, size),
-        Profile::Wrapped => return prefix_mix::wrap::decode::<false>(input, size),
-        Profile::WrappedFields => return prefix_mix::wrap::decode::<true>(input, size),
+        Profile::Lean => return prefix_mix::decode::<false, true>(input, size),
+        Profile::Prefix => return prefix_mix::decode::<false, false>(input, size),
+        Profile::Fields => return prefix_mix::decode::<true, false>(input, size),
+        Profile::LeanWrapped => return prefix_mix::wrap::decode::<false, true>(input, size),
+        Profile::Wrapped => return prefix_mix::wrap::decode::<false, false>(input, size),
+        Profile::WrappedFields => return prefix_mix::wrap::decode::<true, false>(input, size),
         _ => (),
     }
     let method = profile;

@@ -132,6 +132,12 @@ fn indexed<const W: usize>(
     })
 }
 
+// Check this before emitting a large transform too. The BWT preserves
+// the byte histogram, so we can bound decoder storage before sorting.
+pub(super) fn fits(freq: &[usize; 256]) -> bool {
+    Tree::new(freq).bytes::<40>() <= super::WORK
+}
+
 pub(super) fn inverse(
     mut input: impl Read + Seek,
     out: impl Seek + Write,
@@ -151,10 +157,12 @@ pub(super) fn inverse(
     }
     input.rewind()?;
     let tree = Tree::new(&freq);
-    if tree.bytes::<6>() <= 1_050_000_000 {
+    if tree.bytes::<6>() <= super::WORK {
         indexed::<6>(input, out, n, primary, tree, freq, buf)
-    } else {
+    } else if tree.bytes::<40>() <= super::WORK {
         indexed::<40>(input, out, n, primary, tree, freq, buf)
+    } else {
+        Err("inverse index exceeds process budget".into())
     }
 }
 
@@ -167,7 +175,8 @@ mod tests {
         let t = Tree::new(&[3_906_250; 256]);
         assert_eq!(t.sizes.iter().sum::<usize>(), 4_000_000_000);
         assert!(t.bytes::<6>() > 1_050_000_000);
-        assert!(t.bytes::<40>() < 1_051_000_000);
+        assert!(!fits(&[3_906_250; 256]));
+        assert!(fits(&[3_515_625; 256]));
     }
 
     fn check<const W: usize>(data: &[u8], sorted: &[u8], primary: usize) {

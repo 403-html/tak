@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 286" font-family="sans-serif" font-size="13" fill="#213849"><title>Calgary total kB versus throughput and peak memory</title><rect width="930" height="286" fill="#f8fafc"/>
+<text x="16" y="25" text-anchor="start">Calgary · total kB · lower is better</text>
+<path d="M60 224h234" stroke="#cfdae2"/>
+<text x="53" y="228" text-anchor="end">670</text>
+<path d="M60 194h234" stroke="#cfdae2"/>
+<text x="53" y="198" text-anchor="end">680</text>
+<path d="M60 164h234" stroke="#cfdae2"/>
+<text x="53" y="168" text-anchor="end">690</text>
+<path d="M60 134h234" stroke="#cfdae2"/>
+<text x="53" y="138" text-anchor="end">700</text>
+<path d="M60 104h234" stroke="#cfdae2"/>
+<text x="53" y="108" text-anchor="end">710</text>
+<path d="M60 74h234" stroke="#cfdae2"/>
+<text x="53" y="78" text-anchor="end">720</text>
+<text x="60.0" y="245" text-anchor="middle">0.35</text>
+<text x="177.0" y="245" text-anchor="middle">0.5</text>
+<text x="294.0" y="245" text-anchor="middle">0.65</text>
+<text x="177" y="271" text-anchor="middle">Encode MB/s →</text>
+<path d="M110.29 219.77 L268.15 200.6" stroke="#16776e" stroke-dasharray="4 3"/>
+<circle cx="110.29" cy="219.77" r="5" fill="#294783"/>
+<text x="110.29" y="209.77" text-anchor="middle">AUTO9</text>
+<circle cx="268.15" cy="200.6" r="5" fill="#16776e"/>
+<text x="268.15" y="190.6" text-anchor="middle">LEAN12</text>
+<circle cx="97.19" cy="79.24" r="5" fill="#a94d14"/>
+<text x="97.19" y="69.24" text-anchor="middle">ZPAQ 5</text>
+<path d="M360 224h234" stroke="#cfdae2"/>
+<text x="353" y="228" text-anchor="end">670</text>
+<path d="M360 194h234" stroke="#cfdae2"/>
+<text x="353" y="198" text-anchor="end">680</text>
+<path d="M360 164h234" stroke="#cfdae2"/>
+<text x="353" y="168" text-anchor="end">690</text>
+<path d="M360 134h234" stroke="#cfdae2"/>
+<text x="353" y="138" text-anchor="end">700</text>
+<path d="M360 104h234" stroke="#cfdae2"/>
+<text x="353" y="108" text-anchor="end">710</text>
+<path d="M360 74h234" stroke="#cfdae2"/>
+<text x="353" y="78" text-anchor="end">720</text>
+<text x="360.0" y="245" text-anchor="middle">0.35</text>
+<text x="477.0" y="245" text-anchor="middle">0.5</text>
+<text x="594.0" y="245" text-anchor="middle">0.65</text>
+<text x="477" y="271" text-anchor="middle">Decode MB/s →</text>
+<path d="M407.69 219.77 L569.47 200.6" stroke="#16776e" stroke-dasharray="4 3"/>
+<circle cx="407.69" cy="219.77" r="5" fill="#294783"/>
+<text x="407.69" y="209.77" text-anchor="middle">AUTO9</text>
+<circle cx="569.47" cy="200.6" r="5" fill="#16776e"/>
+<text x="569.47" y="190.6" text-anchor="middle">LEAN12</text>
+<circle cx="399.77" cy="79.24" r="5" fill="#a94d14"/>
+<text x="399.77" y="69.24" text-anchor="middle">ZPAQ 5</text>
+<path d="M660 224h234" stroke="#cfdae2"/>
+<text x="653" y="228" text-anchor="end">670</text>
+<path d="M660 194h234" stroke="#cfdae2"/>
+<text x="653" y="198" text-anchor="end">680</text>
+<path d="M660 164h234" stroke="#cfdae2"/>
+<text x="653" y="168" text-anchor="end">690</text>
+<path d="M660 134h234" stroke="#cfdae2"/>
+<text x="653" y="138" text-anchor="end">700</text>
+<path d="M660 104h234" stroke="#cfdae2"/>
+<text x="653" y="108" text-anchor="end">710</text>
+<path d="M660 74h234" stroke="#cfdae2"/>
+<text x="653" y="78" text-anchor="end">720</text>
+<text x="660.0" y="245" text-anchor="middle">40</text>
+<text x="777.0" y="245" text-anchor="middle">80</text>
+<text x="894.0" y="245" text-anchor="middle">120</text>
+<text x="777" y="271" text-anchor="middle">← Peak RSS MiB</text>
+<path d="M851.0 219.77 L704.75 200.6" stroke="#16776e" stroke-dasharray="4 3"/>
+<circle cx="851.0" cy="219.77" r="5" fill="#294783"/>
+<text x="851.0" y="209.77" text-anchor="middle">AUTO9</text>
+<circle cx="704.75" cy="200.6" r="5" fill="#16776e"/>
+<text x="704.75" y="190.6" text-anchor="middle">LEAN12</text>
+<circle cx="808.72" cy="79.24" r="5" fill="#a94d14"/>
+<text x="808.72" y="69.24" text-anchor="middle">ZPAQ 5</text>
+</svg>
