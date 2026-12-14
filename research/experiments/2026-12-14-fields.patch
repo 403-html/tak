@@ -1,0 +1,138 @@
+--- a/benchmarks/runners/prefix_mix.rs
++++ b/benchmarks/runners/prefix_mix.rs
+@@ -6 +6 @@
+-const K: usize = 20;
++const K: usize = 28;
+@@ -82,2 +82 @@
+-    let mask = table.len() - 1;
+-    let i = key as usize & mask;
++    let i = ((key as u64 * table.len() as u64) >> 32) as usize;
+@@ -113,0 +113,13 @@
++    // RFC 0189. Fixed RFC 0176 calibration for the isolated replay.
++    let (div, rate, strength) = (14, 6, 12);
++    let mut maps = vec![0i32; 65536 * 32];
++    for row in maps.chunks_exact_mut(32) {
++        for (i, x) in row.iter_mut().enumerate() {
++            *x = (inv[((i as i32 - 16) * 256 + 3072).clamp(0, 6144) as usize] as i32) << 12;
++        }
++    }
++    let mut recent = 0usize;
++    let (mut marks, mut age) = (0u32, 0u32);
++    let (mut col, mut field, mut prev, mut start) = (0u32, 0u32, 0u32, 0u32);
++    let mut stack = [0u32; 32];
++    let mut top = 0usize;
+@@ -115 +127 @@
+-        vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(1 << 15, 1 << 22)];
++        vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(1 << 15, 3 << 23)];
+@@ -117 +129 @@
+-    // A PFX1 block has at most 2^20 bytes.
++    // This private replay accepts at most 64 million bytes.
+@@ -138,0 +151,8 @@
++        let mark = marks & 255;
++        let a = [
++            mark << 16 | pair,
++            (marks & 65535) << 16 | pair,
++            word ^ mark.rotate_left(21),
++            mark << 16 | age.min(255) << 8 | f,
++        ];
++        let scope = stack[top];
+@@ -159,0 +180,8 @@
++            a[0],
++            a[1],
++            a[2],
++            a[3],
++            scope << 24 | field.min(255) << 16 | pair,
++            scope << 24 | col.min(255) << 16 | pair,
++            scope << 24 | prev << 16 | pair,
++            (start << 16) ^ word ^ scope.rotate_left(11),
+@@ -224 +252,21 @@
+-            let bit = raw.bit(&mut { q }, (data[pos] >> shift) & 1 != 0);
++            let t = log[q as usize] + 4096;
++            let frac = t & 255;
++            let keys = [
++                prefix,
++                256 + (depth * 16 + shift + 8 * usize::from(active)),
++                512 + f as usize,
++                768 + (classes as usize & 255),
++                1024 + ((prefix * 241 + f as usize) & 16383),
++                17408 + ((pair as usize * 241 + prefix) & 32767),
++                50176 + ((recent & 31) * 256 + prefix),
++            ];
++            let mut num = 0;
++            let mut idx = [0usize; 7];
++            for (j, k) in keys.into_iter().enumerate() {
++                let u = 32 * k + (t >> 8) as usize;
++                idx[j] = u;
++                num += ((maps[u] >> 6) * (256 - frac) + (maps[u + 1] >> 6) * frac) >> 14;
++            }
++            let pred =
++                ((q as i32 * (16 - strength) + num * strength / 7 + 8) >> 4).clamp(1, 4095) as u16;
++            let bit = raw.bit(&mut { pred }, (data[pos] >> shift) & 1 != 0);
+@@ -226 +274,7 @@
+-            let delta = x.map(|v| err * v / 16384);
++            recent = (recent << 1) | usize::from((q < 2048) != bit);
++            for u in idx {
++                for v in &mut maps[u..u + 2] {
++                    *v += ((if bit { 0 } else { (4096 << 12) + (1 << rate) }) - *v) >> rate;
++                }
++            }
++            let delta = x.map(|v| err * v / (1 << div));
+@@ -258,0 +313,26 @@
++        if col < 2 {
++            start = (start << 8) | b as u32;
++        }
++        col += 1;
++        if b.is_ascii_punctuation() || b == 10 {
++            if b == 10 {
++                col = 0;
++                field = 0;
++                start = 0;
++                top = 0;
++            } else {
++                field += 1;
++            }
++            if b"([{<".contains(&b) && top < 31 {
++                top += 1;
++                stack[top] = b as u32;
++            }
++            if b")]}>".contains(&b) {
++                top = top.saturating_sub(1);
++            }
++            prev = (marks >> 8) & 255;
++            marks = (marks << 8) | b as u32;
++            age = 0;
++        } else {
++            age += 1;
++        }
+@@ -335,5 +415 @@
+-    fn published_prefix_payload() {
+-        let payload = [
+-            0x54, 0x41, 0x1a, 0x64, 0xac, 0x46, 0x14, 0x80, 0x73, 0xb9, 0x28, 0x21, 0x1f, 0xa6,
+-            0xf3, 0x6e, 0xb7, 0x63, 0xd0,
+-        ];
++    fn scope_payload() {
+@@ -340,0 +417 @@
++        let payload = encode(source);
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -82 +82 @@
+-            "PFX1" => Ok(Self::Prefix),
++            "SC89" => Ok(Self::Prefix),
+@@ -190 +190 @@
+-            return 1 << 20;
++            return 64_000_000;
+--- a/benchmarks/runners/block_runs.py
++++ b/benchmarks/runners/block_runs.py
+@@ -11 +11 @@
+-DIRECT_PROFILES = (b"RBC1", b"PFX1")
++DIRECT_PROFILES = (b"RBC1", b"SC89")
+@@ -14 +14 @@
+-    b"PFX1": 1 << 20,
++    b"SC89": 64_000_000,
+--- a/benchmarks/runners/wide_runs.py
++++ b/benchmarks/runners/wide_runs.py
+@@ -50,2 +50,2 @@
+-        if source.stat().st_size <= base.BLOCK_SIZES[b"PFX1"]:
+-            return b"PFX1"
++        if source.stat().st_size <= base.BLOCK_SIZES[b"SC89"]:
++            return b"SC89"
