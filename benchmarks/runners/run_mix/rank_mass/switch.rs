@@ -1,0 +1,90 @@
+//! RFC 0174. Two posterior updates per bit, with no side information.
+use super::{Bits, WIDTH, estimate, train};
+
+const EXTENDED: usize = WIDTH + 12;
+struct Lane {
+    general: [i32; EXTENDED],
+    by_geometry: [[i32; EXTENDED]; 16],
+    inner: u64,
+    outer: u64,
+}
+pub(super) struct Switch {
+    lanes: Vec<Lane>,
+    lengths: [[i32; 4]; 256],
+}
+
+fn mix(h: u64, a: u16, b: u16) -> u16 {
+    ((h * u64::from(a) + (65536 - h) * u64::from(b) + 32768) >> 16) as u16
+}
+fn posterior(h: u64, a: u16, b: u16, bit: bool) -> u64 {
+    let mass = |v: u16| {
+        if bit {
+            4096 - u64::from(v)
+        } else {
+            u64::from(v)
+        }
+    };
+    let left = h * mass(a);
+    16 + 65504 * left / (left + (65536 - h) * mass(b))
+}
+
+impl Switch {
+    pub(super) fn new() -> Self {
+        let mut row = [0; EXTENDED];
+        row[0] = 65536;
+        Self {
+            lanes: (0..32)
+                .map(|_| Lane {
+                    general: row,
+                    by_geometry: [row; 16],
+                    inner: 32768,
+                    outer: 32768,
+                })
+                .collect(),
+            lengths: [[0; 4]; 256],
+        }
+    }
+
+    pub(super) fn observe(&mut self, s: usize, len: usize) {
+        let v = len as u64 + 1;
+        let k = v.ilog2();
+        self.lengths[s].rotate_right(1);
+        self.lengths[s][0] = 96 * k as i32 + ((v << 6) >> k) as i32 - 64;
+    }
+
+    pub(super) fn code(
+        &mut self,
+        raw: &mut impl Bits,
+        expected: bool,
+        site: [usize; 5],
+        boundary: [usize; 2],
+        group: usize,
+        base: &[i32; WIDTH],
+        plain: u16,
+        inv: &[u16],
+    ) -> bool {
+        let [_, f, o, t, g] = site;
+        let [a, b] = boundary;
+        let mut x = [0; EXTENDED];
+        x[..40].copy_from_slice(&base[..40]);
+        x[52..].copy_from_slice(&base[40..]);
+        for i in 0..4 {
+            x[40 + i] = self.lengths[a][i] - self.lengths[b][i];
+        }
+        x[44..48].copy_from_slice(&self.lengths[f]);
+        x[48..50].copy_from_slice(&self.lengths[o][..2]);
+        x[50..52].copy_from_slice(&self.lengths[t][..2]);
+        let lane = &mut self.lanes[group];
+        let local = &mut lane.by_geometry[g];
+        let general = estimate(&lane.general, &x, inv);
+        let specialized = estimate(local, &x, inv);
+        let pair = mix(lane.inner, general, plain);
+        let p = mix(lane.outer, pair, specialized);
+        let bit = raw.bit(&mut { p }, expected);
+        lane.inner = posterior(lane.inner, general, plain, bit);
+        lane.outer = posterior(lane.outer, pair, specialized, bit);
+        train(&mut lane.general, &x, general, bit);
+        train(local, &x, specialized, bit);
+        bit
+    }
+}

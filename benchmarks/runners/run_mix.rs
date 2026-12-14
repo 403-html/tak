@@ -1,15 +1,24 @@
 //! RFC 0157. Integer logistic correction of the final zero frequency.
 use super::{Bits, Profile, adapt};
+mod rank_mass;
+use rank_mass::RankMass;
 pub(super) struct Wrapper<B> {
     pub raw: B,
     mix: Option<Box<Mix>>,
 }
 impl<B> Wrapper<B> {
-    pub fn new(raw: B, profile: Profile, split: bool) -> Self {
+    pub fn new(raw: B, method: Profile) -> Self {
+        let profile = method.predictor();
+        let mass = matches!(method, Profile::RankMass | Profile::RankSwitch);
+        let split = mass || matches!(method, Profile::SplitJoint);
         Self {
             raw,
-            mix: matches!(profile, Profile::MixJoint | Profile::MixProduct)
-                .then(|| Box::new(Mix::new(split))),
+            mix: matches!(profile, Profile::MixJoint | Profile::MixProduct).then(|| {
+                let mut mix = Mix::new(split);
+                mix.mass =
+                    mass.then(|| Box::new(RankMass::new(matches!(method, Profile::RankSwitch))));
+                Box::new(mix)
+            }),
         }
     }
 }
@@ -26,6 +35,9 @@ impl<B: Bits> Bits for Wrapper<B> {
     }
     fn completed(&mut self, r: usize, l: usize, b: u8) {
         if let Some(m) = &mut self.mix {
+            if let Some(state) = &mut m.mass {
+                state.observe(r, b, l);
+            }
             m.pos += l;
             m.last[b as usize] = m.pos;
             m.length[b as usize] = l;
@@ -44,6 +56,7 @@ impl<B: Bits> Bits for Wrapper<B> {
 }
 const N: usize = 20;
 struct Mix {
+    mass: Option<Box<RankMass>>,
     site: [usize; 5],
     pos: usize,
     last: [usize; 256],
@@ -94,6 +107,7 @@ impl Mix {
         let mut w = [0; N];
         w[0] = 65536;
         Self {
+            mass: None,
             conditioned,
             site: [0; 5],
             pos: 0,
@@ -172,18 +186,13 @@ impl Mix {
             x[i + 2] = self.log[((4096 * a + 1024) / (a + b + 1)) as usize];
         }
         let group = (tag / 256) * 8 + (tag % 256).min(7);
-        let w = &mut self.weights[group];
-        let score = w
-            .iter()
-            .zip(x)
-            .map(|(&a, b)| i64::from(a) * i64::from(b))
-            .sum::<i64>();
-        let q = self.inv[((score >> 16) + 3072).clamp(0, 6144) as usize];
-        let bit = raw.bit(&mut { q }, expected);
-        let err = if bit { 0 } else { 4096 } - i32::from(q);
-        for (a, b) in w.iter_mut().zip(x) {
-            *a = (*a + err * b / 16384).clamp(-262144, 262144);
-        }
+        let bit = if let Some(m) = &mut self.mass {
+            m.predict(
+                raw, expected, self.site, self.split, x, &self.log, &self.inv,
+            )
+        } else {
+            logistic(raw, expected, x, &mut self.weights[group], &self.inv)
+        };
         for j in idx {
             let row = &mut self.counts[j];
             let i = usize::from(bit);
@@ -197,6 +206,34 @@ impl Mix {
         }
 
         bit
+    }
+}
+
+fn logistic<const M: usize>(
+    raw: &mut impl Bits,
+    expected: bool,
+    x: [i32; M],
+    w: &mut [i32; M],
+    inv: &[u16],
+) -> bool {
+    let q = estimate(w, &x, inv);
+    let bit = raw.bit(&mut { q }, expected);
+    train(w, &x, q, bit);
+    bit
+}
+
+fn estimate<const M: usize>(w: &[i32; M], x: &[i32; M], inv: &[u16]) -> u16 {
+    let score = w
+        .iter()
+        .zip(x)
+        .map(|(&a, &b)| i64::from(a) * i64::from(b))
+        .sum::<i64>();
+    inv[((score >> 16) + 3072).clamp(0, 6144) as usize]
+}
+fn train<const M: usize>(w: &mut [i32; M], x: &[i32; M], q: u16, bit: bool) {
+    let err = if bit { 0 } else { 4096 } - i32::from(q);
+    for (a, &b) in w.iter_mut().zip(x) {
+        *a = (*a + err * b / 16384).clamp(-262144, 262144);
     }
 }
 

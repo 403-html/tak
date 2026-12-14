@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 890 265" role="img" aria-labelledby="title">
+<title id="title">Transfer pair. RMG1 saves 149 bytes. RMA1 has higher throughput and lower peak RSS.</title>
+<rect width="890" height="265" fill="#ffffff"/>
+<g font-family="sans-serif" font-size="14" fill="#17283c">
+<text x="15" y="24" font-weight="bold">Complete bytes on the transfer pair</text>
+<text x="15" y="89">174,732</text><text x="15" y="179">174,583</text>
+<g transform="translate(88,0)" text-anchor="middle">
+<text x="110" y="49" font-weight="bold">Encode MB/s →</text>
+<path d="M0 84H220 M0 174H220 M0 60V200H220" stroke="#bbc9d7" fill="none"/>
+<path d="M190 84L30 174" stroke="#697f91" stroke-dasharray="4 4"/>
+<circle cx="190" cy="84" r="6" fill="#244fa5"/><text x="190" y="73">RMA1</text>
+<rect x="24" y="168" width="12" height="12" fill="#007562"/><text x="30" y="162">RMG1</text>
+<text x="190" y="219">0.264</text><text x="30" y="219">0.242</text>
+</g>
+<g transform="translate(353,0)" text-anchor="middle">
+<text x="110" y="49" font-weight="bold">Decode + cmp MB/s →</text>
+<path d="M0 84H220 M0 174H220 M0 60V200H220" stroke="#bbc9d7" fill="none"/>
+<path d="M190 84L30 174" stroke="#697f91" stroke-dasharray="4 4"/>
+<circle cx="190" cy="84" r="6" fill="#244fa5"/><text x="190" y="73">RMA1</text>
+<rect x="24" y="168" width="12" height="12" fill="#007562"/><text x="30" y="162">RMG1</text>
+<text x="190" y="219">0.257</text><text x="30" y="219">0.245</text>
+</g>
+<g transform="translate(618,0)" text-anchor="middle">
+<text x="110" y="49" font-weight="bold">← Peak RSS (KiB)</text>
+<path d="M0 84H220 M0 174H220 M0 60V200H220" stroke="#bbc9d7" fill="none"/>
+<path d="M30 84L190 174" stroke="#697f91" stroke-dasharray="4 4"/>
+<circle cx="30" cy="84" r="6" fill="#244fa5"/><text x="30" y="73">RMA1</text>
+<rect x="184" y="168" width="12" height="12" fill="#007562"/><text x="190" y="162">RMG1</text>
+<text x="30" y="219">52,548</text><text x="190" y="219">52,712</text>
+</g>
+<text x="15" y="250">Five runs after warm-up · median time per pair · highest process RSS · dashed lines connect observed points</text></g></svg>
