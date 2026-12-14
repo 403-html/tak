@@ -1,8 +1,8 @@
-// AUTO9 snapshot. Each measurement holds complete bytes, encode and decode
+// AUTO10 snapshot. Each measurement holds complete bytes, encode and decode
 // MB/s, then peak encode and decode RSS in KiB. Null means unmeasured.
 const rows = [
   ["ZPAQ max6", [142252605,.296,.267,15713704,14737360], [714518,.049,.051,11053592,11054020], "M2g"],
-  ["TAK AUTO9", [161628789,0.620,0.602,1026844,860832], [671409,.377,.365,107724,106812]],
+  ["TAK AUTO10", [161628789,0.620,0.602,1026844,860832], [664123,0.227,0.222,217640,216736]],
   ["Kanzi TPAQX", [161713452,1.909,1.874,3375976,3016728], [731722,.078,.085,1205196,1203772], "M2f"],
   ["libbsc", [164205798,7.518,15.783,4666372,4614032], [805814,10.010,10.289,11904,11904], "M2e"],
   ["ZPAQ method 5", [168590741,.293,.289,1022136,944152], [718255,.326,.336,92972,92868], "M2d"],
@@ -14,7 +14,7 @@ const rows = [
   ["Zstandard -19", [235328939,.895,181.521,234496,12160], [921073]],
   ["gzip -9", [322591988,13.143,98.005,9216,9216], [1059335]],
 ];
-const tak = rows.find(row=>row[0]==="TAK AUTO9"), raw = [0,1000000000,3251493];
+const tak = rows.find(row=>row[0]==="TAK AUTO10"), raw = [0,1000000000,3251493];
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString("en-US");
 let dataset = 1, metric = 0, table = false;
@@ -107,7 +107,7 @@ $("#margin").textContent=fmt(max6[2][0]-tak[2][0]);
 $("#steps").innerHTML=rows.filter(r=>r[3]).sort((a,b)=>a[3].localeCompare(b[3])).map(r=>
   "<p><b>"+r[3]+"</b>"+r[0]+"<span>"+(!r[1]?"Unmeasured":r[1][0]>tak[1][0]&&r[2][0]>tak[2][0]?"Reached":"Pending")+"</span></p>").join("");
 $("#links").innerHTML=Object.entries({
-  "Calgary TAK":"research/experiments/2026-12-14-wrap.md",
+  "Calgary TAK":"research/experiments/2026-12-14-nested.md",
   "enwik9 TAK":"research/experiments/2026-12-13-rank-mass.md",
   "ZPAQ max6":"benchmarks/reports/2026-12-14-max6.md",
   "Competitor runs":"benchmarks/reports/2026-12-03-general-purpose-checkpoints.md",
@@ -193,6 +193,7 @@ const records = [
   ["0171-rank-mass", "Rank interval evidence", 161967067, null],
   ["0174-predictor-switch", "Predictor switching", 161628789, null],
   ["0180-wrap-prediction", "Line wrap prediction", null, 671409],
+  ["0195-folded-fields", "Field and phrase boundaries", null, 664123],
 ];
 let expanded=false;
 const palette=$("#palette");

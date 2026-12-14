@@ -64,14 +64,14 @@
 </section>
 <section class="panel" id="milestones">
 <div class="top"><h2>Milestones</h2><strong class="stamp">M2f reached</strong></div>
-<p>For M2g, TAK beats ZPAQ max6 by <b id="margin"></b> bytes on Calgary, winning all 18 files. It needs <b id="gap"></b> fewer bytes on enwik9 to win both.</p>
+<p>For M2g, TAK beats ZPAQ max6 by <b id="margin"></b> bytes on Calgary, winning all 18 files. Each TAK file also beats the smallest measured competitor from M2a through M2g. It needs <b id="gap"></b> fewer bytes on enwik9 to win both.</p>
 <div id="track"></div>
 <p class="foot">The line shows enwik9 size in decimal MB. Smaller files move right. M2a–M2g require a win on both datasets.</p>
 <details><summary>Compressor checkpoints</summary><div id="steps"></div></details>
 </section>
 <section class="panel" id="method">
 <h2>Methodology</h2>
-<p>TAK AUTO9 is a research encoder. It keeps the AUTO8 enwik9 method and measurement. The public CLI uses a different format. Both TAK outputs restored every byte exactly. File sizes include headers and required metadata. Executables are excluded.</p>
+<p>TAK AUTO10 is a size-first research encoder. It reduces 17 Calgary files compared with AUTO9 and leaves the raster file unchanged. It keeps the AUTO8 enwik9 method and measurement. The public CLI uses a different format. Both TAK outputs restored every byte exactly. File sizes include headers and required metadata. Executables are excluded.</p>
 <p>enwik9 is one 1,000,000,000-byte file. Calgary totals 18 independently encoded files. Speeds use original bytes per second. Peak RAM is the higher of the encode and decode process peaks. It excludes temporary storage.</p>
 <p>These runs used different hosts and memory limits. TAK and the xz references include byte comparison in decode time. TAK also includes a SHA-256 check and any input waits on enwik9. The checkpoint comparators timed it separately. Calgary uses median TAK times from five measured runs after warm-up. The enwik9 TAK times are single observations. Use the timings as context only.</p>
 <p>ZPAQ max6 is the last local comparator. <a href="https://github.com/403-html/tak/blob/main/benchmarks/reports/2026-12-03-general-purpose-checkpoints.md#published-specialist-references">Published specialist results</a> are listed separately.</p>
