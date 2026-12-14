@@ -1,4 +1,5 @@
 //! RFC 0163. Small-file bit contexts.
+pub(super) mod wrap;
 use super::{Bits, Decoder, Encoder, run_mix::odds_tables};
 
 // Each context contributes log odds and a sign for pure counts.
