@@ -79,8 +79,8 @@ fn hash(mut h: u32) -> u32 {
     h = h.wrapping_mul(0x846ca68b);
     h ^ (h >> 16)
 }
-fn lookup<const FIELDS: bool>(table: &mut [Tree], key: u32, states: &[State]) -> usize {
-    let i = if FIELDS {
+fn lookup<const HIGH_PRODUCT: bool>(table: &mut [Tree], key: u32, states: &[State]) -> usize {
+    let i = if HIGH_PRODUCT {
         ((u64::from(key) * table.len() as u64) >> 32) as usize
     } else {
         key as usize & (table.len() - 1)
@@ -112,17 +112,17 @@ fn lookup<const FIELDS: bool>(table: &mut [Tree], key: u32, states: &[State]) ->
     best
 }
 
-fn process<const FIELDS: bool, const LEAN: bool>(raw: &mut impl Bits, data: &mut [u8]) {
+fn process<const CALIBRATED: bool, const LEAN: bool>(raw: &mut impl Bits, data: &mut [u8]) {
     if LEAN {
-        predict::<false, 12, 27>(raw, data);
-    } else if FIELDS {
-        predict::<true, 28, 59>(raw, data);
+        predict::<false, CALIBRATED, 12, 27>(raw, data);
+    } else if CALIBRATED {
+        predict::<true, true, 28, 59>(raw, data);
     } else {
-        predict::<false, 20, 43>(raw, data);
+        predict::<false, false, 20, 43>(raw, data);
     }
 }
 
-fn predict<const FIELDS: bool, const K: usize, const N: usize>(
+fn predict<const FIELDS: bool, const CALIBRATED: bool, const K: usize, const N: usize>(
     raw: &mut impl Bits,
     data: &mut [u8],
 ) {
@@ -130,9 +130,12 @@ fn predict<const FIELDS: bool, const K: usize, const N: usize>(
     let (log, inv) = odds_tables();
     let states = states(&log);
     let mut fields = fields::Fields::default();
-    let mut calibration = FIELDS.then(|| fields::Calibration::new(&inv));
+    let mut calibration = CALIBRATED.then(|| fields::Calibration::<FIELDS>::new(&inv));
     let cap = if FIELDS {
         1 << 23
+    } else if CALIBRATED {
+        // RFC 0205. High-product addressing permits a non-power-of-two cap.
+        7 << 17
     } else if K == 12 {
         1 << 21
     } else {
@@ -234,7 +237,7 @@ fn predict<const FIELDS: bool, const K: usize, const N: usize>(
             // A 15-node tree covers the next four binary decisions.
             if shift == 7 || shift == 3 {
                 for (i, key) in keys.iter().enumerate() {
-                    slots[i] = lookup::<FIELDS>(
+                    slots[i] = lookup::<CALIBRATED>(
                         &mut table,
                         hash(
                             key.wrapping_mul(263).wrapping_add(prefix as u32)
@@ -335,18 +338,18 @@ fn predict<const FIELDS: bool, const K: usize, const N: usize>(
         }
     }
 }
-pub(super) fn encode<const FIELDS: bool, const LEAN: bool>(data: &[u8]) -> Vec<u8> {
+pub(super) fn encode<const CALIBRATED: bool, const LEAN: bool>(data: &[u8]) -> Vec<u8> {
     let mut coder = Encoder::new();
-    process::<FIELDS, LEAN>(&mut coder, &mut data.to_vec());
+    process::<CALIBRATED, LEAN>(&mut coder, &mut data.to_vec());
     coder.finish()
 }
-pub(super) fn decode<const FIELDS: bool, const LEAN: bool>(
+pub(super) fn decode<const CALIBRATED: bool, const LEAN: bool>(
     data: &[u8],
     size: usize,
 ) -> Result<Vec<u8>, &'static str> {
     let mut coder = Decoder::new(data);
     let mut out = vec![0; size];
-    process::<FIELDS, LEAN>(&mut coder, &mut out);
+    process::<CALIBRATED, LEAN>(&mut coder, &mut out);
     if coder.at > data.len() * 8 + 30 {
         return Err("truncated prefix payload");
     }
@@ -402,6 +405,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fast_binary_history_vectors() {
+        let input = b"abc\0xyz\xffabc\0xyz\xffabc\0xyz\xff\nabc xyz\n";
+        let payload = [
+            0x61, 0x61, 0xbd, 0x56, 0x3d, 0x2d, 0x5b, 0xec, 0x43, 0xee, 0x26, 0x66, 0xb8, 0xbb,
+            0x71, 0x48, 0x49, 0xcd, 0x4d, 0xc0, 0xbf, 0xdf, 0x34, 0x81, 0x55, 0x5f, 0x30, 0xed,
+        ];
+        assert_eq!(decode::<true, true>(&payload, input.len()).unwrap(), input);
+        assert_eq!(encode::<true, true>(input), payload);
+        assert!(decode::<true, true>(&payload[..4], input.len()).is_err());
+        let payload = [
+            0x61, 0x61, 0xbd, 0x56, 0x3d, 0x2d, 0x5b, 0xec, 0x43, 0xee, 0x26, 0x66, 0xb8, 0xbb,
+            0x71, 0x48, 0x49, 0xcd, 0x4d, 0xc0, 0xd8, 0x90, 0x6f, 0xf3, 0x81, 0xa6, 0xc5, 0x5f,
+            0x80,
+        ];
+        assert_eq!(
+            wrap::decode::<true, true>(&payload, input.len()).unwrap(),
+            input
+        );
+        assert_eq!(wrap::encode::<true, true>(input), payload);
+        assert!(wrap::decode::<true, true>(&payload[..4], input.len()).is_err());
+    }
     #[test]
     fn lean_binary_history_vectors() {
         let input = b"abc\0xyz\xffabc\0xyz\xffabc\0xyz\xff\nabc xyz\n";

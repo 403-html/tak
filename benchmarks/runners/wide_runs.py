@@ -45,6 +45,9 @@ def regular_lines(source):
 
 
 def select(source, option):
+    if option == b"FAST12":
+        method = select(source, b"LEAN12")
+        return {b"LA12": b"FC12", b"LW12": b"FW12"}.get(method, method)
     if option == b"LEAN12":
         method = select(source, b"AUTO9")
         return {b"PFX1": b"LA12", b"PWR1": b"LW12"}.get(method, method)
