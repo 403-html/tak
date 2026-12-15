@@ -33,6 +33,7 @@ def main():
     for key in ('calgary', 'libsais', 'model', 'sorter', 'zpaq'):
         parser.add_argument(key, type=lambda s: Path(s).resolve())
     parser.add_argument('transfer', nargs='+', type=lambda s: Path(s).resolve())
+    parser.add_argument('--candidate', choices=['LEAN12', 'FAST12'], default='LEAN12')
     args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_AS, (10**9, 10**9))
     files = sorted(args.calgary.iterdir())
@@ -43,10 +44,10 @@ def main():
                      'artifact_sha256 encode_s encode_rss_kib encode_user_s encode_system_s '
                      'decode_s decode_rss_kib decode_user_s decode_system_s exact').split())
     for i in range(7):
-        methods = ['AUTO9', 'LEAN12', 'zpaq5']
+        methods = ['AUTO9', args.candidate, 'zpaq5']
         methods = methods[i % 3:] + methods[:i % 3]
         if i == 6:
-            methods = ['AUTO9', 'LEAN12']
+            methods = ['AUTO9', args.candidate]
             files = args.transfer
         for method in methods:
             for path in files:

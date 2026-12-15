@@ -25,10 +25,10 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 ## Research and development
 
-[LEAN12](research/experiments/2026-12-14-lean.md) beat ZPAQ method 5
-on size and median encode and decode time for all 18 Calgary files.
-[AUTO10](research/experiments/2026-12-14-nested.md) still produces the
-smallest Calgary total. Both research profiles use the same large-file method.
+[FAST12](research/experiments/2026-12-15-calibration.md) beat all seven
+tracked compressors on size for every Calgary file with peak process
+memory below 32 MiB. [AUTO10](research/experiments/2026-12-14-nested.md)
+still produces the smallest Calgary total.
 
 - [Experiment reports](research/experiments/) document results, rejected approaches, and reproduction steps.
 - [Benchmark methodology](benchmarks/methodology/phase-1.md) and [raw measurements](benchmarks/reports/raw/) document how the evidence was collected.
