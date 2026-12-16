@@ -47,6 +47,16 @@ def regular_lines(source):
 
 
 def select(source, option):
+    if option == b"MIX12":
+        size = source.stat().st_size
+        if size > 1 << 22:
+            return select(source, b"FAST12")
+        if size > 1 << 20:
+            return b"MS12"
+        lag = base.raster_stride(source)
+        if lag:
+            return b"MS12" if lag <= 56 else b"RBC1"
+        return b"FW12" if regular_lines(source) else b"FC12"
     if option == b"FAST12":
         method = select(source, b"LEAN12")
         return {b"LA12": b"FC12", b"LW12": b"FW12"}.get(method, method)

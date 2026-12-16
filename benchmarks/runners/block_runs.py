@@ -8,9 +8,10 @@ import sys
 from tempfile import TemporaryDirectory
 import zlib
 
-DIRECT_PROFILES = (b"FC12", b"FW12", b"LA12", b"LW12", b"RBC1", b"PFX1", b"PWR1", b"FLD1", b"FLW1")
+DIRECT_PROFILES = (b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"RBC1", b"PFX1", b"PWR1", b"FLD1", b"FLW1")
 REVERSED_PROFILES = (b"RRC1", b"RRS1")
 BLOCK_SIZES = {
+    b"MS12": 1 << 22,
     b"FC12": 1 << 20, b"FW12": 1 << 20,
     b"LA12": 1 << 20, b"LW12": 1 << 20,
     b"PFX1": 1 << 20,
@@ -63,13 +64,13 @@ def read_exact(source, length):
     return data
 
 
-def select_profile(source):
+def raster_stride(source):
     """RFC 0160. Spend at most one bounded prefix read before encoding."""
     with source.open("rb") as stream:
         data = stream.read(512 << 10)
     sample = data[512::61]
     if len(sample) < 256:
-        return b"LMJ2"
+        return 0
     reference = int.from_bytes(sample, "little")
 
     def distance(lag):
@@ -77,10 +78,14 @@ def select_profile(source):
         return (reference ^ int.from_bytes(other, "little")).bit_count()
 
     adjacent = distance(1)
-    best = min(map(distance, range(8, 513)))
+    best, lag = min((distance(i), i) for i in range(8, 513))
     if best <= len(sample) and 4 * best < 3 * adjacent:
-        return b"RBC1"
-    return b"LMJ2"
+        return lag
+    return 0
+
+
+def select_profile(source):
+    return b"RBC1" if raster_stride(source) else b"LMJ2"
 
 
 def encode(library, runner, source, artifact, scratch, magic=b"TBR1"):

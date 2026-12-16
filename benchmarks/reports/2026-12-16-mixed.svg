@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 815" fill="#152d47" font-family="sans-serif" font-size="13"><title>Complete size in decimal kB versus throughput and peak RSS. Dashed lines connect nondominated measurements.</title><rect width="960" height="815" fill="#f8fafc"/>
+<circle cx="38" cy="22" r="5" fill="#007165"/>
+<text x="50" y="26" text-anchor="start">MIX12</text>
+<circle cx="176" cy="22" r="5" fill="#bb500c"/>
+<text x="188" y="26" text-anchor="start">ZPAQ 5</text>
+<circle cx="314" cy="22" r="5" fill="#26529d"/>
+<text x="326" y="26" text-anchor="start">FAST12</text>
+<circle cx="452" cy="22" r="5" fill="#753e95"/>
+<text x="464" y="26" text-anchor="start">xz -9</text>
+<text x="935" y="26" text-anchor="end">Dashed line · Pareto frontier</text>
+<text x="18" y="62" text-anchor="start">Calgary sequence · kB ↓</text>
+<path d="M60 226.0h234" stroke="#cfdae2"/>
+<text x="53" y="230.0" text-anchor="end">640</text>
+<path d="M60 190.0h234" stroke="#cfdae2"/>
+<text x="53" y="194.0" text-anchor="end">700</text>
+<path d="M60 154.0h234" stroke="#cfdae2"/>
+<text x="53" y="158.0" text-anchor="end">760</text>
+<path d="M60 118.0h234" stroke="#cfdae2"/>
+<text x="53" y="122.0" text-anchor="end">820</text>
+<path d="M60 82.0h234" stroke="#cfdae2"/>
+<text x="53" y="86.0" text-anchor="end">880</text>
+<text x="60.0" y="244" text-anchor="middle">0.25</text>
+<text x="118.5" y="244" text-anchor="middle">0.5</text>
+<text x="177.0" y="244" text-anchor="middle">1</text>
+<text x="235.5" y="244" text-anchor="middle">2</text>
+<text x="294.0" y="244" text-anchor="middle">4</text>
+<text x="177" y="264" text-anchor="middle">Encode MB/s → · log</text>
+<polyline points="121.77,213.4 190.71,124.04 253.9,98.19" fill="none" stroke="#436580" stroke-dasharray="4 3"/>
+<circle cx="121.77" cy="213.4" r="5" fill="#007165"/>
+<circle cx="105.23" cy="199.82" r="5" fill="#bb500c"/>
+<circle cx="190.71" cy="124.04" r="5" fill="#26529d"/>
+<circle cx="253.9" cy="98.19" r="5" fill="#753e95"/>
+<path d="M375 226.0h234" stroke="#cfdae2"/>
+<text x="368" y="230.0" text-anchor="end">640</text>
+<path d="M375 190.0h234" stroke="#cfdae2"/>
+<text x="368" y="194.0" text-anchor="end">700</text>
+<path d="M375 154.0h234" stroke="#cfdae2"/>
+<text x="368" y="158.0" text-anchor="end">760</text>
+<path d="M375 118.0h234" stroke="#cfdae2"/>
+<text x="368" y="122.0" text-anchor="end">820</text>
+<path d="M375 82.0h234" stroke="#cfdae2"/>
+<text x="368" y="86.0" text-anchor="end">880</text>
+<text x="375.0" y="244" text-anchor="middle">0.25</text>
+<text x="421.8" y="244" text-anchor="middle">1</text>
+<text x="468.6" y="244" text-anchor="middle">4</text>
+<text x="515.4" y="244" text-anchor="middle">16</text>
+<text x="562.2" y="244" text-anchor="middle">64</text>
+<text x="609.0" y="244" text-anchor="middle">256</text>
+<text x="492" y="264" text-anchor="middle">Decode MB/s → · log</text>
+<polyline points="398.48,213.4 426.15,124.04 580.57,98.19" fill="none" stroke="#436580" stroke-dasharray="4 3"/>
+<circle cx="398.48" cy="213.4" r="5" fill="#007165"/>
+<circle cx="392.45" cy="199.82" r="5" fill="#bb500c"/>
+<circle cx="426.15" cy="124.04" r="5" fill="#26529d"/>
+<circle cx="580.57" cy="98.19" r="5" fill="#753e95"/>
+<path d="M690 226.0h234" stroke="#cfdae2"/>
+<text x="683" y="230.0" text-anchor="end">640</text>
+<path d="M690 190.0h234" stroke="#cfdae2"/>
+<text x="683" y="194.0" text-anchor="end">700</text>
+<path d="M690 154.0h234" stroke="#cfdae2"/>
+<text x="683" y="158.0" text-anchor="end">760</text>
+<path d="M690 118.0h234" stroke="#cfdae2"/>
+<text x="683" y="122.0" text-anchor="end">820</text>
+<path d="M690 82.0h234" stroke="#cfdae2"/>
+<text x="683" y="86.0" text-anchor="end">880</text>
+<text x="690.0" y="244" text-anchor="middle">16</text>
+<text x="748.5" y="244" text-anchor="middle">32</text>
+<text x="807.0" y="244" text-anchor="middle">64</text>
+<text x="865.5" y="244" text-anchor="middle">128</text>
+<text x="924.0" y="244" text-anchor="middle">256</text>
+<text x="807" y="264" text-anchor="middle">← Peak RSS MiB · log</text>
+<polyline points="734.3,124.04 756.73,213.4" fill="none" stroke="#436580" stroke-dasharray="4 3"/>
+<circle cx="756.73" cy="213.4" r="5" fill="#007165"/>
+<circle cx="871.4" cy="199.82" r="5" fill="#bb500c"/>
+<circle cx="734.3" cy="124.04" r="5" fill="#26529d"/>
+<circle cx="838.88" cy="98.19" r="5" fill="#753e95"/>
+<text x="18" y="318" text-anchor="start">Canterbury sequence · kB ↓</text>
+<path d="M60 482.0h234" stroke="#cfdae2"/>
+<text x="53" y="486.0" text-anchor="end">320</text>
+<path d="M60 446.0h234" stroke="#cfdae2"/>
+<text x="53" y="450.0" text-anchor="end">380</text>
+<path d="M60 410.0h234" stroke="#cfdae2"/>
+<text x="53" y="414.0" text-anchor="end">440</text>
+<path d="M60 374.0h234" stroke="#cfdae2"/>
+<text x="53" y="378.0" text-anchor="end">500</text>
+<path d="M60 338.0h234" stroke="#cfdae2"/>
+<text x="53" y="342.0" text-anchor="end">560</text>
+<text x="60.0" y="500" text-anchor="middle">0.25</text>
+<text x="118.5" y="500" text-anchor="middle">0.5</text>
+<text x="177.0" y="500" text-anchor="middle">1</text>
+<text x="235.5" y="500" text-anchor="middle">2</text>
+<text x="294.0" y="500" text-anchor="middle">4</text>
+<text x="177" y="520" text-anchor="middle">Encode MB/s → · log</text>
+<polyline points="135.6,469.83 202.56,408.94 274.01,382.71" fill="none" stroke="#436580" stroke-dasharray="4 3"/>
+<circle cx="135.6" cy="469.83" r="5" fill="#007165"/>
+<circle cx="100.21" cy="456.21" r="5" fill="#bb500c"/>
+<circle cx="202.56" cy="408.94" r="5" fill="#26529d"/>
+<circle cx="274.01" cy="382.71" r="5" fill="#753e95"/>
+<path d="M375 482.0h234" stroke="#cfdae2"/>
+<text x="368" y="486.0" text-anchor="end">320</text>
+<path d="M375 446.0h234" stroke="#cfdae2"/>
+<text x="368" y="450.0" text-anchor="end">380</text>
+<path d="M375 410.0h234" stroke="#cfdae2"/>
+<text x="368" y="414.0" text-anchor="end">440</text>
+<path d="M375 374.0h234" stroke="#cfdae2"/>
+<text x="368" y="378.0" text-anchor="end">500</text>
+<path d="M375 338.0h234" stroke="#cfdae2"/>
+<text x="368" y="342.0" text-anchor="end">560</text>
+<text x="375.0" y="500" text-anchor="middle">0.25</text>
+<text x="421.8" y="500" text-anchor="middle">1</text>
+<text x="468.6" y="500" text-anchor="middle">4</text>
+<text x="515.4" y="500" text-anchor="middle">16</text>
+<text x="562.2" y="500" text-anchor="middle">64</text>
+<text x="609.0" y="500" text-anchor="middle">256</text>
+<text x="492" y="520" text-anchor="middle">Decode MB/s → · log</text>
+<polyline points="403.31,469.83 433.44,408.94 587.26,382.71" fill="none" stroke="#436580" stroke-dasharray="4 3"/>
+<circle cx="403.31" cy="469.83" r="5" fill="#007165"/>
+<circle cx="392.48" cy="456.21" r="5" fill="#bb500c"/>
+<circle cx="433.44" cy="408.94" r="5" fill="#26529d"/>
+<circle cx="587.26" cy="382.71" r="5" fill="#753e95"/>
+<path d="M690 482.0h234" stroke="#cfdae2"/>
+<text x="683" y="486.0" text-anchor="end">320</text>
+<path d="M690 446.0h234" stroke="#cfdae2"/>
+<text x="683" y="450.0" text-anchor="end">380</text>
+<path d="M690 410.0h234" stroke="#cfdae2"/>
+<text x="683" y="414.0" text-anchor="end">440</text>
+<path d="M690 374.0h234" stroke="#cfdae2"/>
+<text x="683" y="378.0" text-anchor="end">500</text>
+<path d="M690 338.0h234" stroke="#cfdae2"/>
+<text x="683" y="342.0" text-anchor="end">560</text>
+<text x="690.0" y="500" text-anchor="middle">16</text>
+<text x="748.5" y="500" text-anchor="middle">32</text>
+<text x="807.0" y="500" text-anchor="middle">64</text>
+<text x="865.5" y="500" text-anchor="middle">128</text>
+<text x="924.0" y="500" text-anchor="middle">256</text>
+<text x="807" y="520" text-anchor="middle">← Peak RSS MiB · log</text>
+<polyline points="727.22,408.94 753.98,469.83" fill="none" stroke="#436580" stroke-dasharray="4 3"/>
+<circle cx="753.98" cy="469.83" r="5" fill="#007165"/>
+<circle cx="872.88" cy="456.21" r="5" fill="#bb500c"/>
+<circle cx="727.22" cy="408.94" r="5" fill="#26529d"/>
+<circle cx="832.79" cy="382.71" r="5" fill="#753e95"/>
+<text x="18" y="574" text-anchor="start">Canterbury members · kB ↓</text>
+<path d="M60 738.0h234" stroke="#cfdae2"/>
+<text x="53" y="742.0" text-anchor="end">320</text>
+<path d="M60 702.0h234" stroke="#cfdae2"/>
+<text x="53" y="706.0" text-anchor="end">380</text>
+<path d="M60 666.0h234" stroke="#cfdae2"/>
+<text x="53" y="670.0" text-anchor="end">440</text>
+<path d="M60 630.0h234" stroke="#cfdae2"/>
+<text x="53" y="634.0" text-anchor="end">500</text>
+<path d="M60 594.0h234" stroke="#cfdae2"/>
+<text x="53" y="598.0" text-anchor="end">560</text>
+<text x="60.0" y="756" text-anchor="middle">0.25</text>
+<text x="118.5" y="756" text-anchor="middle">0.5</text>
+<text x="177.0" y="756" text-anchor="middle">1</text>
+<text x="235.5" y="756" text-anchor="middle">2</text>
+<text x="294.0" y="756" text-anchor="middle">4</text>
+<text x="177" y="776" text-anchor="middle">Encode MB/s → · log</text>
+<polyline points="119.64,725.18 151.54,703.38 273.18,634.63" fill="none" stroke="#436580" stroke-dasharray="4 3"/>
+<circle cx="119.64" cy="725.18" r="5" fill="#007165"/>
+<circle cx="96.75" cy="712.92" r="5" fill="#bb500c"/>
+<circle cx="151.54" cy="703.38" r="5" fill="#26529d"/>
+<circle cx="273.18" cy="634.63" r="5" fill="#753e95"/>
+<path d="M375 738.0h234" stroke="#cfdae2"/>
+<text x="368" y="742.0" text-anchor="end">320</text>
+<path d="M375 702.0h234" stroke="#cfdae2"/>
+<text x="368" y="706.0" text-anchor="end">380</text>
+<path d="M375 666.0h234" stroke="#cfdae2"/>
+<text x="368" y="670.0" text-anchor="end">440</text>
+<path d="M375 630.0h234" stroke="#cfdae2"/>
+<text x="368" y="634.0" text-anchor="end">500</text>
+<path d="M375 594.0h234" stroke="#cfdae2"/>
+<text x="368" y="598.0" text-anchor="end">560</text>
+<text x="375.0" y="756" text-anchor="middle">0.25</text>
+<text x="421.8" y="756" text-anchor="middle">1</text>
+<text x="468.6" y="756" text-anchor="middle">4</text>
+<text x="515.4" y="756" text-anchor="middle">16</text>
+<text x="562.2" y="756" text-anchor="middle">64</text>
+<text x="609.0" y="756" text-anchor="middle">256</text>
+<text x="492" y="776" text-anchor="middle">Decode MB/s → · log</text>
+<polyline points="397.63,725.18 410.76,703.38 567.14,634.63" fill="none" stroke="#436580" stroke-dasharray="4 3"/>
+<circle cx="397.63" cy="725.18" r="5" fill="#007165"/>
+<circle cx="388.15" cy="712.92" r="5" fill="#bb500c"/>
+<circle cx="410.76" cy="703.38" r="5" fill="#26529d"/>
+<circle cx="567.14" cy="634.63" r="5" fill="#753e95"/>
+<path d="M690 738.0h234" stroke="#cfdae2"/>
+<text x="683" y="742.0" text-anchor="end">320</text>
+<path d="M690 702.0h234" stroke="#cfdae2"/>
+<text x="683" y="706.0" text-anchor="end">380</text>
+<path d="M690 666.0h234" stroke="#cfdae2"/>
+<text x="683" y="670.0" text-anchor="end">440</text>
+<path d="M690 630.0h234" stroke="#cfdae2"/>
+<text x="683" y="634.0" text-anchor="end">500</text>
+<path d="M690 594.0h234" stroke="#cfdae2"/>
+<text x="683" y="598.0" text-anchor="end">560</text>
+<text x="690.0" y="756" text-anchor="middle">16</text>
+<text x="748.5" y="756" text-anchor="middle">32</text>
+<text x="807.0" y="756" text-anchor="middle">64</text>
+<text x="865.5" y="756" text-anchor="middle">128</text>
+<text x="924.0" y="756" text-anchor="middle">256</text>
+<text x="807" y="776" text-anchor="middle">← Peak RSS MiB · log</text>
+<polyline points="741.34,703.38 743.82,725.18" fill="none" stroke="#436580" stroke-dasharray="4 3"/>
+<circle cx="743.82" cy="725.18" r="5" fill="#007165"/>
+<circle cx="837.42" cy="712.92" r="5" fill="#bb500c"/>
+<circle cx="741.34" cy="703.38" r="5" fill="#26529d"/>
+<circle cx="773.68" cy="634.63" r="5" fill="#753e95"/>
+</svg>
