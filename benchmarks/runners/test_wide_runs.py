@@ -154,6 +154,21 @@ class PrefixSelection(unittest.TestCase):
 
 
 class WrappedSelection(unittest.TestCase):
+    def test_mixed_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / "data"
+            for width in (56, 57):
+                p.write_bytes(bytes(range(width)) * 600)
+                self.assertEqual(wide.base.raster_stride(p), width)
+                self.assertEqual(wide.select(p, b"MIX12"), b"MS12" if width == 56 else b"RBC1")
+                self.assertEqual(wide.select(p, b"FAST12"), b"RBC1")
+            for n in (1 << 20, (1 << 20) + 1, 1 << 22, (1 << 22) + 1, 10**9):
+                with p.open("wb") as stream:
+                    stream.truncate(n)
+                expected = b"MS12" if 1 << 20 < n <= 1 << 22 else wide.select(p, b"FAST12")
+                self.assertEqual(wide.select(p, b"MIX12"), expected)
+
+
     def test_field_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             p = Path(directory) / "anonymous"
@@ -188,7 +203,7 @@ class WrappedSelection(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("TAK_MODEL"), "Specify TAK_MODEL")
     def test_direct_integrity(self):
-        for method in (b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
+        for method in (b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
             with self.subTest(method=method):
                 self.check_direct_integrity(method)
 

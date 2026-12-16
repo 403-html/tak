@@ -1,5 +1,6 @@
 //! RFC 0163. Small-file bit contexts.
 mod fields;
+mod rows;
 pub(super) mod wrap;
 use super::{Bits, Decoder, Encoder, run_mix::odds_tables};
 
@@ -114,15 +115,21 @@ fn lookup<const HIGH_PRODUCT: bool>(table: &mut [Tree], key: u32, states: &[Stat
 
 fn process<const CALIBRATED: bool, const LEAN: bool>(raw: &mut impl Bits, data: &mut [u8]) {
     if LEAN {
-        predict::<false, CALIBRATED, 12, 27>(raw, data);
+        predict::<false, CALIBRATED, 12, 27, false>(raw, data);
     } else if CALIBRATED {
-        predict::<true, true, 28, 59>(raw, data);
+        predict::<true, true, 28, 59, false>(raw, data);
     } else {
-        predict::<false, false, 20, 43>(raw, data);
+        predict::<false, false, 20, 43, false>(raw, data);
     }
 }
 
-fn predict<const FIELDS: bool, const CALIBRATED: bool, const K: usize, const N: usize>(
+fn predict<
+    const FIELDS: bool,
+    const CALIBRATED: bool,
+    const K: usize,
+    const N: usize,
+    const ROWS: bool,
+>(
     raw: &mut impl Bits,
     data: &mut [u8],
 ) {
@@ -143,10 +150,11 @@ fn predict<const FIELDS: bool, const CALIBRATED: bool, const K: usize, const N: 
     };
     let mut table = vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(1 << 15, cap)];
     let mut weights = vec![[0i32; N]; 1024];
-    // A PFX1 block has at most 2^20 bytes.
+    // Direct blocks fit in a u32, including the 4 MiB MS12 block.
     let mut matches = vec![0u32; 1 << 19];
     let (mut h, mut classes, mut word, mut prior, mut older) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let (mut copy, mut length) = (0usize, 0usize);
+    let mut lag = 0;
     let mut slots = [0; K];
     for pos in 0..data.len() {
         let f = h & 255;
@@ -191,7 +199,12 @@ fn predict<const FIELDS: bool, const CALIBRATED: bool, const K: usize, const N: 
         // Class zero marks missing history. Classes six and seven are
         // NUL and high bytes. Both sides know the last four classes.
         let binary = K == 12 && (0..4).any(|j| matches!((classes >> (4 * j)) & 15, 6 | 7));
-        let contiguous = if binary {
+        if ROWS && pos > 0 && pos % 4096 == 0 {
+            lag = rows::stride(&data[..pos]);
+        }
+        let contiguous = if lag != 0 {
+            4
+        } else if binary {
             5
         } else if K == 12 {
             7
@@ -218,6 +231,9 @@ fn predict<const FIELDS: bool, const CALIBRATED: bool, const K: usize, const N: 
         }
         if FIELDS {
             keys[BASE..].copy_from_slice(&fields.keys(pair, word));
+        }
+        if ROWS && lag != 0 {
+            keys[4..12].copy_from_slice(&rows::contexts(&data[..pos], lag));
         }
         let slot = hash(h) as usize & (matches.len() - 1);
         if length == 0 {
@@ -338,6 +354,21 @@ fn predict<const FIELDS: bool, const CALIBRATED: bool, const K: usize, const N: 
         }
     }
 }
+pub(super) fn encode_rows(data: &[u8]) -> Vec<u8> {
+    let mut coder = Encoder::new();
+    predict::<false, true, 12, 27, true>(&mut coder, &mut data.to_vec());
+    coder.finish()
+}
+pub(super) fn decode_rows(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+    let mut coder = Decoder::new(data);
+    let mut out = vec![0; size];
+    predict::<false, true, 12, 27, true>(&mut coder, &mut out);
+    if coder.at > data.len() * 8 + 30 {
+        return Err("truncated prefix payload");
+    }
+    Ok(out)
+}
+
 pub(super) fn encode<const CALIBRATED: bool, const LEAN: bool>(data: &[u8]) -> Vec<u8> {
     let mut coder = Encoder::new();
     process::<CALIBRATED, LEAN>(&mut coder, &mut data.to_vec());

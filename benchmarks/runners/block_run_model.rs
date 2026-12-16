@@ -41,6 +41,7 @@ enum Profile {
     OddsSmooth,
     OddsChain,
     ExtendedChain,
+    MovingStride,
     CalibratedLean,
     CalibratedWrap,
     Lean,
@@ -89,6 +90,7 @@ impl Profile {
             "FLD1" => Ok(Self::Fields),
             "FLW1" => Ok(Self::WrappedFields),
             "PWR1" => Ok(Self::Wrapped),
+            "MS12" => Ok(Self::MovingStride),
             "FC12" => Ok(Self::CalibratedLean),
             "FW12" => Ok(Self::CalibratedWrap),
             "LA12" => Ok(Self::Lean),
@@ -200,6 +202,9 @@ impl Profile {
     }
 
     fn max_block(self) -> usize {
+        if matches!(self, Self::MovingStride) {
+            return 1 << 22;
+        }
         if matches!(
             self,
             Self::CalibratedLean
@@ -1561,6 +1566,7 @@ impl Runs {
 
 fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
     match profile {
+        Profile::MovingStride => return prefix_mix::encode_rows(input),
         Profile::CalibratedLean => return prefix_mix::encode::<true, true>(input),
         Profile::Lean => return prefix_mix::encode::<false, true>(input),
         Profile::Prefix => return prefix_mix::encode::<false, false>(input),
@@ -1654,6 +1660,7 @@ fn encode_runs<B: Bits>(
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
     match profile {
+        Profile::MovingStride => return prefix_mix::decode_rows(input, size),
         Profile::CalibratedLean => return prefix_mix::decode::<true, true>(input, size),
         Profile::Lean => return prefix_mix::decode::<false, true>(input, size),
         Profile::Prefix => return prefix_mix::decode::<false, false>(input, size),

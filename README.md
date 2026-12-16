@@ -28,6 +28,7 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 FAST12 [restored enwik9 within a 1 GB process budget](research/experiments/2026-12-16-bounded-pipeline.md)
 and [beat all seven size comparisons on every Calgary file](research/experiments/2026-12-15-calibration.md).
 [AUTO10](research/experiments/2026-12-14-nested.md) retains the smallest Calgary total.
+[MIX12](research/experiments/2026-12-16-mixed.md) beat ZPAQ method 5 on each Canterbury file and both mixed sequences.
 
 - [Experiment reports](research/experiments/) document results, rejected approaches, and reproduction steps.
 - [Benchmark methodology](benchmarks/methodology/phase-1.md) and [raw measurements](benchmarks/reports/raw/) document how the evidence was collected.
