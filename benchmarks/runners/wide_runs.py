@@ -1,5 +1,7 @@
 """RFC 0162. Research-only wide block sorting with bounded entropy pieces."""
 
+from collections import deque
+import os
 import shutil
 import struct
 import subprocess
@@ -85,11 +87,65 @@ def select(source, option):
     return b"LMJ3" if option == b"AUTO3" else b"LMP3"
 
 
-def wide_encode(runner, sorter, source, target, scratch, magic):
+def process_pieces(runner, magic, src, dst, scratch, n, *, decode, workers):
+    """RFC 0206. Bound live subprocesses and drain in stream order."""
+    if workers not in (1, 2):
+        raise ValueError("expected one or two workers")
+    pending = deque()
+
+    def finish():
+        proc, piece, code, size = pending.popleft()
+        with proc:
+            if proc.wait():
+                raise subprocess.CalledProcessError(proc.returncode, proc.args)
+        if decode:
+            with piece.open("rb") as tmp:
+                transfer(tmp, dst, size)
+                if tmp.read(1):
+                    raise ValueError("excess output")
+        else:
+            length = code.stat().st_size
+            if not 1 <= length <= 2 * size + 8:
+                raise ValueError("invalid encoded extent")
+            dst.write(SIZE.pack(length))
+            with code.open("rb") as tmp:
+                shutil.copyfileobj(tmp, dst)
+        piece.unlink()
+        code.unlink()
+
+    try:
+        for i, start in enumerate(range(0, n, PIECE)):
+            if len(pending) == workers:
+                finish()
+            size = min(n - start, PIECE)
+            suffix = str(i % workers) if workers > 1 else ""
+            piece = scratch / ("piece" + suffix)
+            code = scratch / ("code" + suffix)
+            if decode:
+                length, = SIZE.unpack(base.read_exact(src, SIZE.size))
+                if not 1 <= length <= 2 * size + 8:
+                    raise ValueError("invalid coded extent")
+                with code.open("xb") as tmp:
+                    transfer(src, tmp, length)
+                args = [runner, "decode", code, piece, str(size), METHODS[magic]]
+            else:
+                with piece.open("xb") as tmp:
+                    transfer(src, tmp, size)
+                args = [runner, "encode", piece, code, METHODS[magic]]
+            pending.append((subprocess.Popen(args), piece, code, size))
+        while pending:
+            finish()
+    finally:
+        for proc, *_ in pending:
+            with proc:
+                proc.kill()
+
+
+def wide_encode(runner, sorter, source, target, scratch, magic, workers=1):
     remain = source.stat().st_size
     if not 0 <= remain <= base.MAX_OUTPUT:
         raise ValueError("input too large")
-    block, ordered, piece, code = [scratch / f for f in ("block", "sorted", "piece", "code")]
+    block, ordered = scratch / "block", scratch / "sorted"
     with source.open("rb") as src, target.open("xb") as dst:
         dst.write(base.HEADER.pack(magic, remain))
         while remain:
@@ -102,19 +158,8 @@ def wide_encode(runner, sorter, source, target, scratch, magic):
                 raise ValueError("invalid sort index")
             dst.write(INFO.pack(primary, crc))
             with ordered.open("rb") as data:
-                for start in range(0, n, PIECE):
-                    size = min(n - start, PIECE)
-                    with piece.open("xb") as tmp:
-                        transfer(data, tmp, size)
-                    subprocess.run([runner, "encode", piece, code, METHODS[magic]], check=True)
-                    length = code.stat().st_size
-                    if not 1 <= length <= 2 * size + 8:
-                        raise ValueError("invalid encoded extent")
-                    dst.write(SIZE.pack(length))
-                    with code.open("rb") as tmp:
-                        shutil.copyfileobj(tmp, dst)
-                    piece.unlink()
-                    code.unlink()
+                process_pieces(runner, magic, data, dst, scratch, n,
+                               decode=False, workers=workers)
                 if data.read(1):
                     raise ValueError("extra sorted bytes")
             ordered.unlink()
@@ -123,8 +168,8 @@ def wide_encode(runner, sorter, source, target, scratch, magic):
             raise ValueError("input grew")
 
 
-def wide_decode(runner, sorter, source, target, scratch, limit):
-    block, ordered, piece, code = [scratch / f for f in ("block", "sorted", "piece", "code")]
+def wide_decode(runner, sorter, source, target, scratch, limit, workers=1):
+    block, ordered = scratch / "block", scratch / "sorted"
     with source.open("rb") as src, target.open("xb") as dst:
         magic, remain = base.HEADER.unpack(base.read_exact(src, base.HEADER.size))
         if magic not in METHODS or not remain <= limit <= base.MAX_OUTPUT:
@@ -135,20 +180,8 @@ def wide_decode(runner, sorter, source, target, scratch, limit):
             if not 1 <= primary <= n:
                 raise ValueError("invalid primary")
             with ordered.open("xb") as data:
-                for start in range(0, n, PIECE):
-                    size = min(n - start, PIECE)
-                    length, = SIZE.unpack(base.read_exact(src, SIZE.size))
-                    if not 1 <= length <= 2 * size + 8:
-                        raise ValueError("invalid coded extent")
-                    with code.open("xb") as tmp:
-                        transfer(src, tmp, length)
-                    subprocess.run([runner, "decode", code, piece, str(size), METHODS[magic]], check=True)
-                    with piece.open("rb") as tmp:
-                        transfer(tmp, data, size)
-                        if tmp.read(1):
-                            raise ValueError("excess output")
-                    code.unlink()
-                    piece.unlink()
+                process_pieces(runner, magic, src, data, scratch, n,
+                               decode=True, workers=workers)
             subprocess.run([sorter, "inverse", ordered, block, str(primary)], check=True)
             ordered.unlink()
             with block.open("rb") as tmp:
@@ -165,19 +198,20 @@ def wide_decode(runner, sorter, source, target, scratch, limit):
 def main():
     mode, shared, runner, sorter, src, dst, arg = sys.argv[1:]
     source, target = Path(src), Path(dst)
+    workers = int(os.environ.get("TAK_WIDE_WORKERS", "1"))
     with TemporaryDirectory() as directory:
         scratch = Path(directory)
         if mode == "encode":
             magic = select(source, arg.encode("ascii"))
             if magic in METHODS:
-                wide_encode(runner, sorter, source, target, scratch, magic)
+                wide_encode(runner, sorter, source, target, scratch, magic, workers)
             else:
                 base.encode(base.load(shared), runner, source, target, scratch, magic)
         elif mode == "decode":
             with source.open("rb") as stream:
                 magic = base.read_exact(stream, 4)
             if magic in METHODS:
-                wide_decode(runner, sorter, source, target, scratch, int(arg))
+                wide_decode(runner, sorter, source, target, scratch, int(arg), workers)
             else:
                 base.decode(base.load(shared), runner, source, target, scratch, int(arg))
         else:

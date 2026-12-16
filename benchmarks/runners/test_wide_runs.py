@@ -40,6 +40,48 @@ class WideRuns(unittest.TestCase):
                     self.art.unlink()
                     self.out.unlink()
 
+    @patch.object(wide, "GLOBAL_BLOCK", 319)
+    @patch.object(wide, "PIECE", 80)
+    def test_parallel_stream_compatibility(self):
+        for size in (1, 80, 81, 161, 319, 720):
+            data = bytes((i * 13 + i // 7) % 256 for i in range(size))
+            self.src.write_bytes(data)
+            for workers in (1, 2):
+                wide.wide_encode(*self.tools, self.src, self.art, self.root,
+                                 b"RMG1", workers=workers)
+                if workers == 1:
+                    serial = self.art.read_bytes()
+                else:
+                    self.assertEqual(self.art.read_bytes(), serial)
+                wide.wide_decode(*self.tools, self.art, self.out, self.root,
+                                 size, workers=3 - workers)
+                self.assertEqual(self.out.read_bytes(), data)
+                self.art.unlink()
+                self.out.unlink()
+
+    @patch.object(wide, "PIECE", 80)
+    def test_parallel_rejects_bad_second_piece(self):
+        self.src.write_bytes(bytes(range(241)))
+        wide.wide_encode(*self.tools, self.src, self.art, self.root, b"RMG1")
+        stream = self.art.read_bytes()
+        first = wide.base.HEADER.size + wide.INFO.size
+        second = first + wide.SIZE.size + wide.SIZE.unpack_from(stream, first)[0]
+        for damaged in (stream[:second + 2], stream[:second] + wide.SIZE.pack(169),
+                        stream[:second + 4], stream[:second] + wide.SIZE.pack(0)):
+            self.art.write_bytes(damaged)
+            with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
+                wide.wide_decode(*self.tools, self.art, self.out, Path(d), 241, workers=2)
+            self.assertEqual(self.out.read_bytes(), b"")
+            self.out.unlink()
+
+    def test_rejects_unknown_worker_count(self):
+        self.src.write_bytes(b"one")
+        for workers in (0, 3):
+            with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
+                wide.wide_encode(*self.tools, self.src, self.art, Path(d), b"RMG1",
+                                 workers=workers)
+            self.art.unlink()
+
     def test_rejection_before_emitting_bad_block(self):
         for magic in (b"LMJ3", b"RMA1", b"RMG1"):
             with self.subTest(method=magic):
