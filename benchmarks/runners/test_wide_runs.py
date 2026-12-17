@@ -154,6 +154,43 @@ class PrefixSelection(unittest.TestCase):
 
 
 class WrappedSelection(unittest.TestCase):
+    def test_record_prefix(self):
+        same = b"2026-01-01: foo\n"
+        self.assertFalse(wide.record_text(same * 63))
+        self.assertTrue(wide.record_text(same * 64))
+        self.assertTrue(wide.record_text(same * 64 + b"\xe2\x82"))
+        self.assertFalse(wide.record_text(same * 64 + b"\xe2x"))
+        self.assertFalse(wide.record_text(same * 64 + b"\0"))
+        self.assertFalse(wide.record_text(b"ordinary words\n" * 100))
+        unique = [f"{i:04d} a;b;c;d;e\n".encode() for i in range(64)]
+        plain = [row.replace(b";", b"-") for row in unique]
+        self.assertTrue(wide.record_text(b"".join(unique[:48] + plain[48:])))
+        self.assertFalse(wide.record_text(b"".join(unique[:47] + plain[47:])))
+        self.assertTrue(wide.record_text(same * 48 + b"".join(plain[:16])))
+        self.assertFalse(wide.record_text(same * 47 + b"".join(plain[:17])))
+
+    def test_single_delimiter(self):
+        for sep in (b";", b"\t"):
+            lines = [f"{i:04d} ordinary words here\n".encode() for i in range(100)]
+            for count in (89, 90):
+                sample = b"".join(row.replace(b" ", sep, 1) if i < count else row
+                                  for i, row in enumerate(lines))
+                self.assertFalse(wide.record_text(sample))
+                self.assertEqual(wide.record_text(sample, True), count == 90)
+                self.assertFalse(wide.record_text(sample + b"\0", True))
+
+    def test_record_cutoffs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / "arbitrary"
+            for n in ((256 << 10) - 1, 256 << 10, 4 << 20, (4 << 20) + 1):
+                with p.open("wb") as stream:
+                    stream.write(b"2026-01-01: foo\n" * 4096)
+                    stream.truncate(n)
+                expected = b"RF18" if 256 << 10 <= n <= 4 << 20 else wide.select(p, b"BF11")
+                self.assertEqual(wide.select(p, b"RL18"), expected)
+            p.write_bytes(b"a;b\n" * 300000)
+            self.assertEqual(wide.select(p, b"RL18"), b"QD12")
+
     def test_medium_selection(self):
         with tempfile.TemporaryDirectory() as directory:
             p = Path(directory) / "data"
@@ -250,7 +287,7 @@ class WrappedSelection(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("TAK_MODEL"), "Specify TAK_MODEL")
     def test_direct_integrity(self):
-        for method in (b"SF11", b"QD12", b"MF12", b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
+        for method in (b"RF18", b"SF11", b"QD12", b"MF12", b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
             with self.subTest(method=method):
                 self.check_direct_integrity(method)
 

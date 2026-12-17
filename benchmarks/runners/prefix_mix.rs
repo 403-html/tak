@@ -140,7 +140,10 @@ fn predict<
     let mut calibration = CALIBRATED.then(|| fields::Calibration::<FULL_FIELDS>::new(&inv));
     // RFC 0228 uses structural keys with the three-row calibrator.
     let compact = K == 11;
-    let cap = if compact {
+    let records = K == 18;
+    let cap = if records {
+        1 << 21
+    } else if compact {
         1 << 22
     } else if FULL_FIELDS {
         1 << 23
@@ -217,7 +220,14 @@ fn predict<
         } else {
             9
         };
-        if compact {
+        if records {
+            // RFC 0231. Keep the two long orders for recurring record literals.
+            let field = fields.keys(pair, word);
+            keys.copy_from_slice(&[
+                0, f, pair, all[3], h, ext[0], ext[1], ext[2], ext[3], classes, word, all[15],
+                all[16], all[17], field[0], field[2], field[3], field[7],
+            ]);
+        } else if compact {
             // Six byte orders, four word histories and one punctuation key.
             let field = fields.keys(pair, word);
             keys.copy_from_slice(&[
@@ -352,7 +362,7 @@ fn predict<
             _ => 8,
         };
         classes = (classes << 4) | class;
-        if FULL_FIELDS || compact {
+        if FULL_FIELDS || compact || records {
             fields.observe(b);
         }
         if b.is_ascii_alphabetic() {
@@ -395,6 +405,14 @@ pub(super) fn encode<const CALIBRATED: bool, const LEAN: bool>(data: &[u8]) -> V
     encode_with(data, process::<CALIBRATED, LEAN>)
 }
 
+pub(super) fn encode_records(data: &[u8]) -> Vec<u8> {
+    encode_with(data, predict::<false, true, 18, 39, false>)
+}
+
+pub(super) fn decode_records(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+    decode_with(data, size, predict::<false, true, 18, 39, false>)
+}
+
 pub(super) fn encode_compact(data: &[u8]) -> Vec<u8> {
     encode_with(data, predict::<false, true, 11, 25, false>)
 }
@@ -432,6 +450,19 @@ fn decode_with<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn record_vector() {
+        let input = b"2026-01-03 INFO a=1; b=2\n2026-01-03 INFO a=1; b=3\n";
+        let coded = [
+            0x32, 0x2f, 0xe9, 0xfd, 0x09, 0xc6, 0x67, 0x3d, 0xb2, 0x58, 0xc8, 0xb8, 0x59, 0xe6,
+            0x8b, 0x4b, 0xc9, 0x06, 0xec, 0x23, 0x92, 0x70, 0xfc, 0xb2, 0xaa, 0xd8, 0x0e, 0x38,
+            0x19, 0xda, 0x92, 0x24, 0xb2, 0x1e, 0x04, 0xe3, 0xb2, 0x7b, 0x48, 0x92, 0xf0,
+        ];
+        assert_eq!(encode_records(input), coded);
+        assert_eq!(decode_records(&coded, input.len()).unwrap(), input);
+        assert!(decode_records(&coded[..10], input.len()).is_err());
+    }
+
     #[test]
     fn compact_fields_vector() {
         let input = b"A: (field = 10)\nB: (field = 12)\nA: (field = 10)\n";
