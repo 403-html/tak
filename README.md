@@ -25,10 +25,10 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 ## Research and development
 
-[Native Rust framing](research/experiments/2026-12-17-native.md) sped up
-MIX12 without changing its compressed files. Both implementations beat
-ZPAQ method 5 on size, encode and decode time, and peak memory on
-every Calgary and standard Canterbury file in the same trials.
+[Column sorting](research/experiments/2026-12-17-columns.md) produced
+smaller totals and encoded faster than xz -9 on Calgary and Canterbury.
+xz decoded faster. [Native MIX12](research/experiments/2026-12-17-native.md)
+beat ZPAQ method 5 on size, time and memory on both corpora.
 
 Other tests cover [structured files](research/experiments/2026-12-17-records.md),
 [Large Corpus speed](research/experiments/2026-12-17-field-budget.md)

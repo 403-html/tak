@@ -21,8 +21,10 @@ def case(method, path, tmp, args):
     def call(mode, *params):
         return cb.measure([*runner, mode, *tools, *params], tmp, os.devnull, os.environ)
 
-    if method in ('NATIVE12', 'NMIX12'):
-        mode = 'small-mix' if method == 'NMIX12' else 'small-pack'
+    modes = {'NATIVE12': 'small-pack', 'NMIX12': 'small-mix', 'NSORT': 'small-sort',
+             'NCOL': 'small-columns'}
+    if method in modes:
+        mode = modes[method]
         enc = cb.measure([args.model, mode, path, art], tmp, os.devnull, os.environ)
         dec = cb.measure([args.model, 'small-unpack', art, out, str(path.stat().st_size)],
                          tmp, os.devnull, os.environ)
