@@ -8,9 +8,10 @@ import sys
 from tempfile import TemporaryDirectory
 import zlib
 
-DIRECT_PROFILES = (b"RF18", b"SF11", b"QD12", b"MF12", b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"RBC1", b"PFX1", b"PWR1", b"FLD1", b"FLW1")
+DIRECT_PROFILES = (b"LG32", b"RF18", b"SF11", b"QD12", b"MF12", b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"RBC1", b"PFX1", b"PWR1", b"FLD1", b"FLW1")
 REVERSED_PROFILES = (b"RRC1", b"RRS1")
 BLOCK_SIZES = {
+    b"LG32": 1 << 20,
     b"QD12": 1 << 23,
     b"RF18": 1 << 22,
     b"SF11": 1 << 22,

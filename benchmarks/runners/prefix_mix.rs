@@ -34,8 +34,8 @@ struct State {
     pure: i16,
 }
 // Breadth-first enumeration from [0, 0]. The closure has 3,988
-// pairs. This depends only on the count rule, never the input.
-fn states(log: &[i32]) -> Vec<State> {
+// pairs for the original rule and 3,100 with RFC 0244 fading.
+fn states(log: &[i32], fade: bool) -> Vec<State> {
     let mut index = vec![u16::MAX; 65536];
     let mut pairs = vec![[0u8; 2]];
     index[0] = 0;
@@ -47,7 +47,11 @@ fn states(log: &[i32]) -> Vec<State> {
             let mut row = pair;
             row[i] = row[i].saturating_add(1);
             if row[1 - i] > 5 {
-                row[1 - i] = 3 + row[1 - i] / 2;
+                row[1 - i] = if fade {
+                    5 + (row[1 - i] - 5) / 8
+                } else {
+                    3 + row[1 - i] / 2
+                };
             }
             let id = &mut index[u16::from_le_bytes(row) as usize];
             if *id == u16::MAX {
@@ -135,7 +139,7 @@ fn predict<
 ) {
     debug_assert_eq!(N, 2 * K + 3);
     let (log, inv) = odds_tables();
-    let states = states(&log);
+    let states = states(&log, K == 32);
     let mut fields = fields::Fields::default();
     let mut calibration = CALIBRATED.then(|| fields::Calibration::<FULL_FIELDS>::new(&inv));
     // RFC 0228 uses structural keys with the three-row calibrator.
@@ -252,7 +256,15 @@ fn predict<
             keys[..BASE].copy_from_slice(&all);
         }
         if FULL_FIELDS {
-            keys[BASE..].copy_from_slice(&fields.keys(pair, word));
+            keys[BASE..28].copy_from_slice(&fields.keys(pair, word));
+            if K == 32 {
+                // RFC 0244. Sample the preceding two bytes of each interleaved stream.
+                let back =
+                    |d: usize| u32::from(data.get(pos.wrapping_sub(d)).copied().unwrap_or(0));
+                for (key, d) in keys[28..].iter_mut().zip([2, 4, 8, 16]) {
+                    *key = (back(d) << 8) | back(2 * d);
+                }
+            }
         }
         if ROWS && lag != 0 {
             keys[4..12].copy_from_slice(&rows::contexts(&data[..pos], lag));
@@ -329,7 +341,12 @@ fn predict<
                 model.update(q, bit);
             }
             let err = if bit { 0 } else { 4096 } - i32::from(q);
-            let delta = x.map(|v| err * v / 16384);
+            let divisor = match (K, pos) {
+                (32, 0..16384) => 4096,
+                (32, 16384..131072) => 8192,
+                _ => 16384,
+            };
+            let delta = x.map(|v| err * v / divisor);
             for id in ids {
                 for (w, &v) in weights[id].iter_mut().zip(&delta) {
                     *w = (*w + v).clamp(-262144, 262144);
@@ -403,6 +420,14 @@ pub(super) fn decode_rows<const CALLS: bool>(
 
 pub(super) fn encode<const CALIBRATED: bool, const LEAN: bool>(data: &[u8]) -> Vec<u8> {
     encode_with(data, process::<CALIBRATED, LEAN>)
+}
+
+pub(super) fn encode_lags(data: &[u8]) -> Vec<u8> {
+    encode_with(data, predict::<true, true, 32, 67, false>)
+}
+
+pub(super) fn decode_lags(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+    decode_with(data, size, predict::<true, true, 32, 67, false>)
 }
 
 pub(super) fn encode_records(data: &[u8]) -> Vec<u8> {
@@ -496,27 +521,45 @@ mod tests {
     }
 
     #[test]
+    fn lag_payload_vector() {
+        let input = b"abc0123xyz000001abc0123xyz000002abc0123xyz000003";
+        let payload = [
+            0x61, 0x87, 0xc5, 0x3e, 0x44, 0xd6, 0x89, 0xe5, 0x20, 0x7, 0xd0, 0x19, 0xe7, 0x6b,
+            0x7f, 0x4, 0x2c, 0x23, 0xc7, 0xdc, 0x2e, 0x10,
+        ];
+        assert_eq!(encode_lags(input), payload);
+        assert_eq!(decode_lags(&payload, input.len()).unwrap(), input);
+        assert!(decode_lags(&payload[..5], input.len()).is_err());
+    }
+
+    #[test]
     fn reachable_counts_match_direct_updates() {
-        let log = odds_tables().0;
-        let states = states(&log);
-        assert_eq!(states.len(), 3988);
-        let mut counts = vec![None; states.len()];
-        counts[0] = Some([0usize; 2]);
-        for (i, state) in states.iter().enumerate() {
-            let pair = counts[i].unwrap();
-            let [u, v] = pair;
-            assert_eq!(usize::from(state.cost), u + v);
-            assert_eq!(i32::from(state.odds), log[(4096 * u + 2048) / (u + v + 1)]);
-            assert_eq!(state.pure, 256 * (i16::from(v == 0) - i16::from(u == 0)));
-            for bit in 0..2 {
-                let mut next = pair;
-                next[bit] = (next[bit] + 1).min(255);
-                let other = &mut next[1 - bit];
-                if *other >= 6 {
-                    *other = (*other + 6) / 2;
+        for fade in [false, true] {
+            let log = odds_tables().0;
+            let states = states(&log, fade);
+            assert_eq!(states.len(), if fade { 3100 } else { 3988 });
+            let mut counts = vec![None; states.len()];
+            counts[0] = Some([0usize; 2]);
+            for (i, state) in states.iter().enumerate() {
+                let pair = counts[i].unwrap();
+                let [u, v] = pair;
+                assert_eq!(usize::from(state.cost), u + v);
+                assert_eq!(i32::from(state.odds), log[(4096 * u + 2048) / (u + v + 1)]);
+                assert_eq!(state.pure, 256 * (i16::from(v == 0) - i16::from(u == 0)));
+                for bit in 0..2 {
+                    let mut next = pair;
+                    next[bit] = (next[bit] + 1).min(255);
+                    let other = &mut next[1 - bit];
+                    if *other >= 6 {
+                        *other = if fade {
+                            5 + (*other - 5) / 8
+                        } else {
+                            (*other + 6) / 2
+                        };
+                    }
+                    let slot = &mut counts[usize::from(state.next[bit])];
+                    assert_eq!(*slot.get_or_insert(next), next);
                 }
-                let slot = &mut counts[usize::from(state.next[bit])];
-                assert_eq!(*slot.get_or_insert(next), next);
             }
         }
     }
@@ -587,7 +630,7 @@ mod tests {
             decode::<false, false>(&encode::<false, false>(&data), data.len()).unwrap(),
             data
         );
-        let states = states(&odds_tables().0);
+        let states = states(&odds_tables().0, false);
         let mut table = [Tree::default(); 4];
         for i in 1..=4 {
             let j = lookup::<false>(&mut table, i << 17, &states);

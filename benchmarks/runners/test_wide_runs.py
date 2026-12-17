@@ -253,6 +253,19 @@ class WrappedSelection(unittest.TestCase):
                 self.assertEqual(wide.select(p, b"MIX12"), expected)
 
 
+    def test_lag_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / "anonymous"
+            for lag, expected in [(0, b"LG32"), (56, b"MS12"), (57, b"RBC1")]:
+                with patch.object(wide.base, "raster_stride", return_value=lag):
+                    p.write_bytes(b"x" * (1 << 20))
+                    self.assertEqual(wide.select(p, b"AUTO11"), expected)
+                    self.assertEqual(wide.select(p, b"LAG32"), b"RBC1" if lag else b"LG32")
+                    p.write_bytes(b"x" * ((1 << 20) + 1))
+                    self.assertEqual(wide.select(p, b"AUTO11"), wide.select(p, b"AUTO10"))
+            p.write_bytes((b"x" * 50 + b"\n") * 64)
+            self.assertEqual(wide.select(p, b"AUTO11"), b"FLW1")
+
     def test_field_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             p = Path(directory) / "anonymous"
@@ -287,7 +300,7 @@ class WrappedSelection(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("TAK_MODEL"), "Specify TAK_MODEL")
     def test_direct_integrity(self):
-        for method in (b"RF18", b"SF11", b"QD12", b"MF12", b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
+        for method in (b"LG32", b"RF18", b"SF11", b"QD12", b"MF12", b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
             with self.subTest(method=method):
                 self.check_direct_integrity(method)
 

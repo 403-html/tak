@@ -25,20 +25,15 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 ## Research and development
 
-[Column sorting](research/experiments/2026-12-17-columns.md) produced
-smaller totals and encoded faster than xz -9 on Calgary and Canterbury.
+[AUTO11](research/experiments/2026-12-17-lags.md) is the smallest
+measured TAK profile on Calgary and standard Canterbury. It reduces
+file sizes at the cost of slower coding. Its large-file path keeps
+the [existing enwik9 result under 1 GB](research/experiments/2026-12-16-bounded-pipeline.md).
+
+For faster encoding, [column sorting](research/experiments/2026-12-17-columns.md)
+beat xz -9 on total size and encode time across both small corpora.
 xz decoded faster. [Native MIX12](research/experiments/2026-12-17-native.md)
-beat ZPAQ method 5 on size, time and memory on both corpora.
-
-Other tests cover [structured files](research/experiments/2026-12-17-records.md),
-[Large Corpus speed](research/experiments/2026-12-17-field-budget.md)
-and [Large Corpus size](research/experiments/2026-12-17-large.md).
-
-Earlier results cover [enwik9 under 1 GB](research/experiments/2026-12-16-bounded-pipeline.md),
-[Calgary](research/experiments/2026-12-15-calibration.md),
-[the smallest Calgary total](research/experiments/2026-12-14-nested.md),
-[standard Canterbury](research/experiments/2026-12-16-mixed.md)
-and [Debian executables](research/experiments/2026-12-17-targets.md).
+beat ZPAQ method 5 on size, time and memory.
 
 - [Experiment reports](research/experiments/) document results, rejected approaches, and reproduction steps.
 - [Benchmark methodology](benchmarks/methodology/phase-1.md) and [raw measurements](benchmarks/reports/raw/) document how the evidence was collected.

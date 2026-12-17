@@ -43,10 +43,16 @@ def main():
     }
     source = list(rows("2026-12-14-wrap-panel"))
     source.extend(r for r in rows("2026-12-14-nested-calgary") if r["policy"] == "AUTO10")
+    # The current runner measures cmp separately. Keep the timing scope explicit.
+    for r in rows("2026-12-17-lags-measured"):
+        if r["panel"] == "cal" and r["profile"] == "AUTO11":
+            source.append(dict(r, panel="Calgary", policy=r["profile"], round=r["run"],
+                               encode_seconds=r["encode_s"], decode_seconds=r["decode_s"]))
     print("policy", "file", "artifact_bytes", "best_rival", "rival_bytes",
-          "margin", "wins", "encode_s", "decode_compare_s", "encode_peak_kib",
+          "margin", "wins", "encode_s", "decode_s", "cmp_timed", "encode_peak_kib",
           "decode_peak_kib", sep="\t")
-    for policy in ("AUTO8", "AUTO9", "AUTO10"):
+    for policy in ("AUTO8", "AUTO9", "AUTO10", "AUTO11"):
+        decode = "decode_seconds" if policy == "AUTO11" else "decode_compare_seconds"
         runs = [
             panel(
                 r for r in source
@@ -69,7 +75,8 @@ def main():
                 policy, name, size, best, sizes[best], sizes[best] - size,
                 sum(size < n for n in sizes.values()),
                 *(median(float(run[name][key]) for run in runs)
-                  for key in ("encode_seconds", "decode_compare_seconds")),
+                  for key in ("encode_seconds", decode)),
+                policy != "AUTO11",
                 *(max(int(run[name][key]) for run in runs)
                   for key in ("encode_rss_kib", "decode_rss_kib")),
                 sep="\t",
