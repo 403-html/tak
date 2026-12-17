@@ -42,6 +42,7 @@ enum Profile {
     OddsChain,
     ExtendedChain,
     MovingStride,
+    CallTargets,
     CalibratedLean,
     CalibratedWrap,
     Lean,
@@ -90,6 +91,7 @@ impl Profile {
             "FLD1" => Ok(Self::Fields),
             "FLW1" => Ok(Self::WrappedFields),
             "PWR1" => Ok(Self::Wrapped),
+            "CT12" => Ok(Self::CallTargets),
             "MS12" => Ok(Self::MovingStride),
             "FC12" => Ok(Self::CalibratedLean),
             "FW12" => Ok(Self::CalibratedWrap),
@@ -202,7 +204,7 @@ impl Profile {
     }
 
     fn max_block(self) -> usize {
-        if matches!(self, Self::MovingStride) {
+        if matches!(self, Self::MovingStride | Self::CallTargets) {
             return 1 << 22;
         }
         if matches!(
@@ -1566,7 +1568,8 @@ impl Runs {
 
 fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
     match profile {
-        Profile::MovingStride => return prefix_mix::encode_rows(input),
+        Profile::CallTargets => return prefix_mix::encode_rows::<true>(input),
+        Profile::MovingStride => return prefix_mix::encode_rows::<false>(input),
         Profile::CalibratedLean => return prefix_mix::encode::<true, true>(input),
         Profile::Lean => return prefix_mix::encode::<false, true>(input),
         Profile::Prefix => return prefix_mix::encode::<false, false>(input),
@@ -1660,7 +1663,8 @@ fn encode_runs<B: Bits>(
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
     match profile {
-        Profile::MovingStride => return prefix_mix::decode_rows(input, size),
+        Profile::CallTargets => return prefix_mix::decode_rows::<true>(input, size),
+        Profile::MovingStride => return prefix_mix::decode_rows::<false>(input, size),
         Profile::CalibratedLean => return prefix_mix::decode::<true, true>(input, size),
         Profile::Lean => return prefix_mix::decode::<false, true>(input, size),
         Profile::Prefix => return prefix_mix::decode::<false, false>(input, size),

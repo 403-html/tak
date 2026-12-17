@@ -25,6 +25,9 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 ## Research and development
 
+[EX12](research/experiments/2026-12-17-targets.md) beat ZPAQ method 5 and xz -9
+on the Debian x86-64 Python executable and libcrypto shared library.
+
 FAST12 [restored enwik9 within a 1 GB process budget](research/experiments/2026-12-16-bounded-pipeline.md)
 and [beat all seven size comparisons on every Calgary file](research/experiments/2026-12-15-calibration.md).
 [AUTO10](research/experiments/2026-12-14-nested.md) retains the smallest Calgary total.

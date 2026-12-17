@@ -354,17 +354,27 @@ fn predict<
         }
     }
 }
-pub(super) fn encode_rows(data: &[u8]) -> Vec<u8> {
+pub(super) fn encode_rows<const CALLS: bool>(data: &[u8]) -> Vec<u8> {
     let mut coder = Encoder::new();
-    predict::<false, true, 12, 27, true>(&mut coder, &mut data.to_vec());
+    let mut raw = data.to_vec();
+    if CALLS {
+        rows::convert_calls(&mut raw, false);
+    }
+    predict::<false, true, 12, 27, true>(&mut coder, &mut raw);
     coder.finish()
 }
-pub(super) fn decode_rows(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+pub(super) fn decode_rows<const CALLS: bool>(
+    data: &[u8],
+    size: usize,
+) -> Result<Vec<u8>, &'static str> {
     let mut coder = Decoder::new(data);
     let mut out = vec![0; size];
     predict::<false, true, 12, 27, true>(&mut coder, &mut out);
     if coder.at > data.len() * 8 + 30 {
         return Err("truncated prefix payload");
+    }
+    if CALLS {
+        rows::convert_calls(&mut out, true);
     }
     Ok(out)
 }
