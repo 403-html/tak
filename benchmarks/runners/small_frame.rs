@@ -66,20 +66,60 @@ fn select(data: &[u8], mixed: bool) -> &'static str {
     }
 }
 
-fn pack(data: &[u8], mixed: bool) -> Result<Vec<u8>, &'static str> {
+fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
     if data.len() > MAX {
         return Err("oversized small input");
     }
-    let magic = select(data, mixed);
+    let mut stride = 0;
+    let magic = match mode {
+        "small-sort" => "TBR1",
+        "small-columns" => {
+            let sample = &data[..data.len().min(65536)];
+            if let Some(lag) = raster(data, true) {
+                stride = lag;
+                "BC01"
+            } else if !sample.is_empty()
+                && 8 * sample.iter().filter(|&&b| b == 0).count() >= sample.len()
+            {
+                if data.len() < 65536 { "FC12" } else { "TCF9" }
+            } else {
+                "TBR1"
+            }
+        }
+        _ => select(data, mode == "small-mix"),
+    };
     let mut out = magic.as_bytes().to_vec();
     out.extend((data.len() as u64).to_le_bytes());
     if !data.is_empty() {
-        let payload = encode(data, Profile::parse(magic)?, None)?;
+        let sorted;
+        let grouped;
+        let (source, method) = if stride != 0 {
+            grouped = super::small_sort::columns(data, stride, false);
+            (grouped.as_slice(), "TBR1")
+        } else {
+            (data, magic)
+        };
+        let (source, primary) = if matches!(method, "TBR1" | "TCF9") {
+            let (bytes, index) = super::small_sort::sort(source);
+            sorted = bytes;
+            (sorted.as_slice(), index)
+        } else {
+            (source, 1)
+        };
+        let payload = encode(source, Profile::parse(method)?, None)?;
         if !(1..=2 * data.len() + 8).contains(&payload.len()) {
             return Err("invalid payload size");
         }
-        for v in [data.len() as u32, 1, payload.len() as u32, crc32(data)] {
+        for v in [
+            data.len() as u32,
+            primary,
+            payload.len() as u32,
+            crc32(data),
+        ] {
             out.extend(v.to_le_bytes());
+        }
+        if stride != 0 {
+            out.extend((stride as u16).to_le_bytes());
         }
         out.extend(payload);
     }
@@ -87,14 +127,19 @@ fn pack(data: &[u8], mixed: bool) -> Result<Vec<u8>, &'static str> {
 }
 
 fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
-    if data.len() < 12 || !matches!(&data[..4], b"FC12" | b"FW12" | b"RBC1" | b"MS12") {
+    if data.len() < 12
+        || !matches!(
+            &data[..4],
+            b"FC12" | b"FW12" | b"RBC1" | b"MS12" | b"TBR1" | b"TCF9" | b"BC01"
+        )
+    {
         return Err("invalid small header");
     }
     let size = u64::from_le_bytes(data[4..12].try_into().unwrap());
     if size > limit.min(MAX) as u64 {
         return Err("small output limit");
     }
-    if size == 0 && data.len() == 12 {
+    if size == 0 && data.len() == 12 && &data[..4] != b"BC01" {
         return Ok(Vec::new());
     }
     if size == 0 || data.len() < HEADER {
@@ -103,16 +148,39 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     let size = size as usize;
     let [len, marker, coded, crc] =
         [12, 16, 20, 24].map(|i| u32::from_le_bytes(data[i..i + 4].try_into().unwrap()));
-    let payload = &data[HEADER..];
+    let sorted = matches!(&data[..4], b"TBR1" | b"TCF9" | b"BC01");
+    let (stride, payload, method) = if &data[..4] == b"BC01" {
+        if data.len() < HEADER + 2 {
+            return Err("missing column stride");
+        }
+        let lag = u16::from_le_bytes([data[HEADER], data[HEADER + 1]]) as usize;
+        if !(8..=512.min(size)).contains(&lag) {
+            return Err("invalid column stride");
+        }
+        (lag, &data[HEADER + 2..], "TBR1")
+    } else {
+        (0, &data[HEADER..], std::str::from_utf8(&data[..4]).unwrap())
+    };
     if len as usize != size
-        || marker != 1
+        || !(1..=len).contains(&marker)
+        || (!sorted && marker != 1)
         || coded as usize != payload.len()
         || !(1..=2 * size + 8).contains(&payload.len())
     {
         return Err("invalid small block");
     }
-    let profile = Profile::parse(std::str::from_utf8(&data[..4]).unwrap())?;
+    let profile = Profile::parse(method)?;
     let out = decode(payload, size, profile)?;
+    let out = if sorted {
+        super::small_sort::inverse(&out, marker as usize)?
+    } else {
+        out
+    };
+    let out = if stride != 0 {
+        super::small_sort::columns(&out, stride, true)
+    } else {
+        out
+    };
     if out.len() != size || crc32(&out) != crc {
         return Err("invalid small checksum");
     }
@@ -122,10 +190,10 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
 pub(super) fn run(
     path: &str,
     limit: Option<usize>,
-    mixed: bool,
+    mode: &str,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let max = if limit.is_some() {
-        2 * MAX + 8 + HEADER
+        2 * MAX + 10 + HEADER
     } else {
         MAX
     };
@@ -138,7 +206,7 @@ pub(super) fn run(
     }
     Ok(match limit {
         Some(n) => unpack(&data, n)?,
-        None => pack(&data, mixed)?,
+        None => pack(&data, mode)?,
     })
 }
 
@@ -159,16 +227,42 @@ mod tests {
             let input: Vec<u8> = (0..20000).map(|i| (i % lag) as u8).collect();
             assert_eq!(select(&input, true), expected);
         }
-        assert!(pack(&vec![0; MAX + 1], false).is_err());
+        assert!(pack(&vec![0; MAX + 1], "small-pack").is_err());
+    }
+
+    #[test]
+    fn sorted_frame_limits() {
+        let data: Vec<_> = (0..17003).map(|i| (i % 13) as u8).collect();
+        let frame = pack(&data, "small-columns").unwrap();
+        assert_eq!(&frame[..4], b"BC01");
+        assert_eq!(&frame[28..30], &[13, 0]);
+        assert_eq!(unpack(&frame, data.len()).unwrap(), data);
+        for n in [28, 29, 30, frame.len() - 1] {
+            assert!(unpack(&frame[..n], MAX).is_err());
+        }
+        for lag in [0u16, 7, 513, u16::MAX] {
+            let mut bad = frame.clone();
+            bad[28..30].copy_from_slice(&lag.to_le_bytes());
+            assert!(unpack(&bad, MAX).is_err());
+        }
+        for i in [16, 20, 24, 30] {
+            let mut bad = frame.clone();
+            bad[i] ^= 255;
+            assert!(unpack(&bad, MAX).is_err());
+        }
+        for input in [&b""[..], b"x", b"banana"] {
+            let frame = pack(input, "small-sort").unwrap();
+            assert_eq!(unpack(&frame, input.len()).unwrap(), input);
+        }
     }
 
     #[test]
     fn frame_limits_and_corruption() {
         assert_eq!(crc32(b"123456789"), 0xcbf43926);
-        assert_eq!(pack(&[], false).unwrap(), b"FC12\0\0\0\0\0\0\0\0");
-        assert_eq!(unpack(&pack(&[], false).unwrap(), 0).unwrap(), b"");
+        assert_eq!(pack(&[], "small-pack").unwrap(), b"FC12\0\0\0\0\0\0\0\0");
+        assert_eq!(unpack(&pack(&[], "small-pack").unwrap(), 0).unwrap(), b"");
         let input = b"one native frame";
-        let frame = pack(input, false).unwrap();
+        let frame = pack(input, "small-pack").unwrap();
         assert_eq!(unpack(&frame, input.len()).unwrap(), input);
         assert!(unpack(&frame, input.len() - 1).is_err());
         for end in 0..frame.len() {

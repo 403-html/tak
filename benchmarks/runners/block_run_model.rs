@@ -1762,6 +1762,7 @@ mod disagreement_probe;
 mod rank_probe;
 
 mod small_frame;
+mod small_sort;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
@@ -1789,11 +1790,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     match args.as_slice() {
-        [op, src, dst] if op == "small-pack" || op == "small-mix" => {
-            return save(dst, &small_frame::run(src, None, op == "small-mix")?);
+        [op, src, dst]
+            if matches!(
+                op.as_str(),
+                "small-pack" | "small-mix" | "small-sort" | "small-columns"
+            ) =>
+        {
+            return save(dst, &small_frame::run(src, None, op)?);
         }
         [op, src, dst, limit] if op == "small-unpack" => {
-            return save(dst, &small_frame::run(src, Some(limit.parse()?), false)?);
+            return save(dst, &small_frame::run(src, Some(limit.parse()?), op)?);
         }
         _ => {}
     }
