@@ -47,6 +47,13 @@ def regular_lines(source):
 
 
 def select(source, option):
+    if option == b"EX12":
+        if source.stat().st_size <= 8 << 20:
+            with source.open("rb") as stream:
+                header = stream.read(20)
+            if header.startswith(b"\x7fELF\x02\x01") and header[18:20] == b"\x3e\x00":
+                return b"CT12"
+        return select(source, b"MIX12")
     if option == b"MIX12":
         size = source.stat().st_size
         if size > 1 << 22:

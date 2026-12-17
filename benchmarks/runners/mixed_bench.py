@@ -25,13 +25,14 @@ def sequence(target, files):
     return target
 
 
-def xz_case(src, tmp):
+def xz_case(src, tmp, *, x86=False):
     artifact, restored = tmp / 'a.xz', tmp / 'out'
     env = {k: v for k, v in os.environ.items() if not k.startswith('XZ_')}
-    enc = cb.measure(['xz', '-9', '-T1', '-c', src], tmp, artifact, env)
+    filters = ['--x86', '--lzma2=preset=9'] if x86 else ['-9']
+    enc = cb.measure(['xz', *filters, '-T1', '-c', src], tmp, artifact, env)
     dec = cb.measure(['xz', '-d', '-T1', '-c', artifact], tmp, restored, env)
     subprocess.run(['cmp', '-s', src, restored], check=True)
-    return ['xz', src.name, src.stat().st_size, cb.digest(src),
+    return ['xz-x86' if x86 else 'xz', src.name, src.stat().st_size, cb.digest(src),
             artifact.stat().st_size, cb.digest(artifact), *enc, *dec, 'true']
 
 
