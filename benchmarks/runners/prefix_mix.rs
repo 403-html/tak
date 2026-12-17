@@ -124,7 +124,7 @@ fn process<const CALIBRATED: bool, const LEAN: bool>(raw: &mut impl Bits, data: 
 }
 
 fn predict<
-    const FIELDS: bool,
+    const FULL_FIELDS: bool,
     const CALIBRATED: bool,
     const K: usize,
     const N: usize,
@@ -137,8 +137,12 @@ fn predict<
     let (log, inv) = odds_tables();
     let states = states(&log);
     let mut fields = fields::Fields::default();
-    let mut calibration = CALIBRATED.then(|| fields::Calibration::<FIELDS>::new(&inv));
-    let cap = if FIELDS {
+    let mut calibration = CALIBRATED.then(|| fields::Calibration::<FULL_FIELDS>::new(&inv));
+    // RFC 0228 uses structural keys with the three-row calibrator.
+    let compact = K == 11;
+    let cap = if compact {
+        1 << 22
+    } else if FULL_FIELDS {
         1 << 23
     } else if CALIBRATED {
         // RFC 0205. High-product addressing permits a non-power-of-two cap.
@@ -206,12 +210,20 @@ fn predict<
             4
         } else if binary {
             5
+        } else if compact {
+            6
         } else if K == 12 {
             7
         } else {
             9
         };
-        if K == 12 {
+        if compact {
+            // Six byte orders, four word histories and one punctuation key.
+            let field = fields.keys(pair, word);
+            keys.copy_from_slice(&[
+                0, f, pair, all[3], h, ext[0], word, all[15], all[16], all[17], field[3],
+            ]);
+        } else if K == 12 {
             // RFC 0199 retains byte orders 0..=6 and five class/word contexts.
             for (dst, i) in keys
                 .iter_mut()
@@ -229,7 +241,7 @@ fn predict<
         } else {
             keys[..BASE].copy_from_slice(&all);
         }
-        if FIELDS {
+        if FULL_FIELDS {
             keys[BASE..].copy_from_slice(&fields.keys(pair, word));
         }
         if ROWS && lag != 0 {
@@ -340,7 +352,7 @@ fn predict<
             _ => 8,
         };
         classes = (classes << 4) | class;
-        if FIELDS {
+        if FULL_FIELDS || compact {
             fields.observe(b);
         }
         if b.is_ascii_alphabetic() {
@@ -380,17 +392,37 @@ pub(super) fn decode_rows<const CALLS: bool>(
 }
 
 pub(super) fn encode<const CALIBRATED: bool, const LEAN: bool>(data: &[u8]) -> Vec<u8> {
+    encode_with(data, process::<CALIBRATED, LEAN>)
+}
+
+pub(super) fn encode_compact(data: &[u8]) -> Vec<u8> {
+    encode_with(data, predict::<false, true, 11, 25, false>)
+}
+
+fn encode_with(data: &[u8], run: impl FnOnce(&mut Encoder, &mut [u8])) -> Vec<u8> {
     let mut coder = Encoder::new();
-    process::<CALIBRATED, LEAN>(&mut coder, &mut data.to_vec());
+    run(&mut coder, &mut data.to_vec());
     coder.finish()
 }
 pub(super) fn decode<const CALIBRATED: bool, const LEAN: bool>(
     data: &[u8],
     size: usize,
 ) -> Result<Vec<u8>, &'static str> {
+    decode_with(data, size, process::<CALIBRATED, LEAN>)
+}
+
+pub(super) fn decode_compact(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+    decode_with(data, size, predict::<false, true, 11, 25, false>)
+}
+
+fn decode_with<'a>(
+    data: &'a [u8],
+    size: usize,
+    run: impl FnOnce(&mut Decoder<'a>, &mut [u8]),
+) -> Result<Vec<u8>, &'static str> {
     let mut coder = Decoder::new(data);
     let mut out = vec![0; size];
-    process::<CALIBRATED, LEAN>(&mut coder, &mut out);
+    run(&mut coder, &mut out);
     if coder.at > data.len() * 8 + 30 {
         return Err("truncated prefix payload");
     }
@@ -400,6 +432,18 @@ pub(super) fn decode<const CALIBRATED: bool, const LEAN: bool>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compact_fields_vector() {
+        let input = b"A: (field = 10)\nB: (field = 12)\nA: (field = 10)\n";
+        let payload = [
+            0x41, 0x3a, 0x89, 0x6c, 0xf2, 0xdd, 0xbe, 0xa0, 0xd5, 0x1b, 0x59, 0x64, 0x5a, 0x68,
+            0x02, 0x3c, 0x3f, 0xf0, 0x05, 0x5d, 0x8b, 0x9c, 0x83, 0x06, 0x49, 0xed, 0x42, 0x33,
+            0xaa, 0x49, 0xd3, 0x62, 0xa3, 0xa1, 0x6c, 0x0d, 0x90, 0xcd, 0xfb, 0xa0,
+        ];
+        assert_eq!(encode_compact(input), payload);
+        assert_eq!(decode_compact(&payload, input.len()).unwrap(), input);
+        assert!(decode_compact(&payload[..10], input.len()).is_err());
+    }
     #[test]
     fn packed_nodes_preserve_neighbors() {
         assert_eq!(std::mem::size_of::<Tree>(), 25);

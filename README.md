@@ -25,9 +25,10 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 ## Research and development
 
-[MC12](research/experiments/2026-12-17-large.md) beat ZPAQ method 5 on each
-[Large Corpus](https://corpus.canterbury.ac.nz/descriptions/) file.
-The text model traded speed and memory for size.
+[BF11](research/experiments/2026-12-17-field-budget.md) beat ZPAQ method 5
+on all three Canterbury Large Corpus files in size, encode and decode
+time, and peak memory. [MC12](research/experiments/2026-12-17-large.md)
+still produces the smallest total.
 
 Earlier results cover [enwik9 under 1 GB](research/experiments/2026-12-16-bounded-pipeline.md),
 [Calgary](research/experiments/2026-12-15-calibration.md),

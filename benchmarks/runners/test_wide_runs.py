@@ -162,6 +162,7 @@ class WrappedSelection(unittest.TestCase):
                 p.write_bytes((b"abcd" * (1 + length // 4))[:length])
                 expected = b"QD12" if 1 << 20 < length <= 8 << 20 else wide.select(p, b"EX12")
                 self.assertEqual(wide.select(p, b"MC12"), expected)
+                self.assertEqual(wide.select(p, b"BF11"), expected)
             p.write_bytes(b"abcd" * 300000 + b"e")
             self.assertNotEqual(wide.select(p, b"MC12"), b"QD12")
             p.write_bytes(b"abcd" * 300000)
@@ -170,8 +171,10 @@ class WrappedSelection(unittest.TestCase):
             self.assertEqual(wide.select(p, b"MC12"), b"MS12")
             p.write_bytes(b"hello world" * 100000)
             self.assertEqual(wide.select(p, b"MC12"), b"MF12")
+            self.assertEqual(wide.select(p, b"BF11"), b"SF11")
             p.write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00" + b"hello world" * 100000)
             self.assertEqual(wide.select(p, b"MC12"), b"CT12")
+            self.assertEqual(wide.select(p, b"BF11"), b"CT12")
 
     def test_four_symbol_probes(self):
         from io import BytesIO
@@ -247,7 +250,7 @@ class WrappedSelection(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("TAK_MODEL"), "Specify TAK_MODEL")
     def test_direct_integrity(self):
-        for method in (b"QD12", b"MF12", b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
+        for method in (b"SF11", b"QD12", b"MF12", b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
             with self.subTest(method=method):
                 self.check_direct_integrity(method)
 
