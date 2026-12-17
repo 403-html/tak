@@ -46,12 +46,45 @@ def regular_lines(source):
     return any(2 * sum(widths[w-9:w+1]) >= len(lines) for w in range(40, 121))
 
 
+def balanced_four(stream, sample):
+    """RFC 0224. Check a bounded prefix before scanning the remaining alphabet."""
+    alphabet = bytes(set(sample))
+    if len(alphabet) != 4 or any(not 8192 <= sample.count(b) <= 24576 for b in alphabet):
+        return False
+    for _ in range(127):
+        chunk = stream.read(65536)
+        if not chunk:
+            return True
+        if chunk.translate(None, alphabet):
+            return False
+    return not stream.read(1)
+
+
+def x86_elf(header):
+    return header.startswith(b"\x7fELF\x02\x01") and header[18:20] == b"\x3e\x00"
+
+
 def select(source, option):
+    if option == b"MC12":
+        size = source.stat().st_size
+        if not (1 << 20 < size <= 8 << 20):
+            return select(source, b"EX12")
+        with source.open("rb") as stream:
+            sample = stream.read(65536)
+            if x86_elf(sample):
+                return b"CT12"
+            if balanced_four(stream, sample):
+                return b"QD12"
+        if size <= 4 << 20 and len(set(sample)) > 4:
+            printable = sum(b in (9, 10, 13) or 32 <= b <= 126 for b in sample)
+            if 100 * printable >= 95 * len(sample):
+                return b"MF12"
+        return select(source, b"MIX12")
     if option == b"EX12":
         if source.stat().st_size <= 8 << 20:
             with source.open("rb") as stream:
                 header = stream.read(20)
-            if header.startswith(b"\x7fELF\x02\x01") and header[18:20] == b"\x3e\x00":
+            if x86_elf(header):
                 return b"CT12"
         return select(source, b"MIX12")
     if option == b"MIX12":

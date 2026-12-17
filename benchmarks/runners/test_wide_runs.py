@@ -154,6 +154,34 @@ class PrefixSelection(unittest.TestCase):
 
 
 class WrappedSelection(unittest.TestCase):
+    def test_medium_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / "data"
+            for length in (1 << 20, (1 << 20) + 1, 4 << 20, (4 << 20) + 1,
+                           8 << 20, (8 << 20) + 1):
+                p.write_bytes((b"abcd" * (1 + length // 4))[:length])
+                expected = b"QD12" if 1 << 20 < length <= 8 << 20 else wide.select(p, b"EX12")
+                self.assertEqual(wide.select(p, b"MC12"), expected)
+            p.write_bytes(b"abcd" * 300000 + b"e")
+            self.assertNotEqual(wide.select(p, b"MC12"), b"QD12")
+            p.write_bytes(b"abcd" * 300000)
+            with p.open("r+b") as output:
+                output.write(b"a" * 65536)
+            self.assertEqual(wide.select(p, b"MC12"), b"MS12")
+            p.write_bytes(b"hello world" * 100000)
+            self.assertEqual(wide.select(p, b"MC12"), b"MF12")
+            p.write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00" + b"hello world" * 100000)
+            self.assertEqual(wide.select(p, b"MC12"), b"CT12")
+
+    def test_four_symbol_probes(self):
+        from io import BytesIO
+        for counts, expected in (((8192, 24576, 8192, 24576), True),
+                                 ((8191, 24576, 8193, 24576), False),
+                                 ((8192, 24577, 8192, 24575), False)):
+            sample = b"".join(bytes([i]) * n for i, n in enumerate(counts))
+            self.assertEqual(wide.balanced_four(BytesIO(b""), sample), expected)
+            self.assertFalse(wide.balanced_four(BytesIO(b"x"), sample))
+
     def test_call_selection(self):
         with tempfile.TemporaryDirectory() as directory:
             p = Path(directory) / "arbitrary"
@@ -219,7 +247,7 @@ class WrappedSelection(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("TAK_MODEL"), "Specify TAK_MODEL")
     def test_direct_integrity(self):
-        for method in (b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
+        for method in (b"QD12", b"MF12", b"CT12", b"MS12", b"FC12", b"FW12", b"LA12", b"LW12", b"PWR1", b"FLD1", b"FLW1"):
             with self.subTest(method=method):
                 self.check_direct_integrity(method)
 
@@ -227,7 +255,7 @@ class WrappedSelection(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             src, art, out = (root / n for n in ("in", "stream", "out"))
-            src.write_bytes(b"one two\nthree \n" * 50)
+            src.write_bytes(b"abcd" * 200 if method == b"QD12" else b"one two\nthree \n" * 50)
             params = None, os.environ["TAK_MODEL"]
             wide.base.encode(*params, src, art, root, method)
             data = art.read_bytes()
