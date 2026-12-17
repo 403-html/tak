@@ -25,13 +25,14 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 ## Research and development
 
-[RL18](research/experiments/2026-12-17-records.md) beat ZPAQ method 5
-on size and peak memory across six structured development files.
-ZPAQ decoded the set faster. [RD18](research/experiments/2026-12-17-records.md#7-a-single-separator)
-saved more space on two Unicode tables. On the Canterbury Large Corpus,
-[BF11](research/experiments/2026-12-17-field-budget.md) won on size,
-time and memory. [MC12](research/experiments/2026-12-17-large.md)
-still produces the smallest Large Corpus total.
+[Native Rust framing](research/experiments/2026-12-17-native.md) sped up
+MIX12 without changing its compressed files. Both implementations beat
+ZPAQ method 5 on size, encode and decode time, and peak memory on
+every Calgary and standard Canterbury file in the same trials.
+
+Other tests cover [structured files](research/experiments/2026-12-17-records.md),
+[Large Corpus speed](research/experiments/2026-12-17-field-budget.md)
+and [Large Corpus size](research/experiments/2026-12-17-large.md).
 
 Earlier results cover [enwik9 under 1 GB](research/experiments/2026-12-16-bounded-pipeline.md),
 [Calgary](research/experiments/2026-12-15-calibration.md),

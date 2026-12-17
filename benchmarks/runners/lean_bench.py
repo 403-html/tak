@@ -21,8 +21,14 @@ def case(method, path, tmp, args):
     def call(mode, *params):
         return cb.measure([*runner, mode, *tools, *params], tmp, os.devnull, os.environ)
 
-    enc = call('encode', path, art, method)
-    dec = call('decode', art, out, str(path.stat().st_size))
+    if method in ('NATIVE12', 'NMIX12'):
+        mode = 'small-mix' if method == 'NMIX12' else 'small-pack'
+        enc = cb.measure([args.model, mode, path, art], tmp, os.devnull, os.environ)
+        dec = cb.measure([args.model, 'small-unpack', art, out, str(path.stat().st_size)],
+                         tmp, os.devnull, os.environ)
+    else:
+        enc = call('encode', path, art, method)
+        dec = call('decode', art, out, str(path.stat().st_size))
     subprocess.run(['cmp', '-s', path, out], check=True)
     return [method, path.name, path.stat().st_size, cb.digest(path),
             art.stat().st_size, cb.digest(art), *enc, *dec, 'true']
