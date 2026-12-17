@@ -65,7 +65,7 @@ def x86_elf(header):
 
 
 def select(source, option):
-    if option == b"MC12":
+    if option in (b"BF11", b"MC12"):
         size = source.stat().st_size
         if not (1 << 20 < size <= 8 << 20):
             return select(source, b"EX12")
@@ -78,7 +78,7 @@ def select(source, option):
         if size <= 4 << 20 and len(set(sample)) > 4:
             printable = sum(b in (9, 10, 13) or 32 <= b <= 126 for b in sample)
             if 100 * printable >= 95 * len(sample):
-                return b"MF12"
+                return b"SF11" if option == b"BF11" else b"MF12"
         return select(source, b"MIX12")
     if option == b"EX12":
         if source.stat().st_size <= 8 << 20:

@@ -42,6 +42,7 @@ enum Profile {
     OddsChain,
     ExtendedChain,
     MediumFields,
+    CompactFields,
     FourSymbols,
     MovingStride,
     CallTargets,
@@ -94,6 +95,7 @@ impl Profile {
             "FLW1" => Ok(Self::WrappedFields),
             "PWR1" => Ok(Self::Wrapped),
             "QD12" => Ok(Self::FourSymbols),
+            "SF11" => Ok(Self::CompactFields),
             "MF12" => Ok(Self::MediumFields),
             "CT12" => Ok(Self::CallTargets),
             "MS12" => Ok(Self::MovingStride),
@@ -213,7 +215,7 @@ impl Profile {
         }
         if matches!(
             self,
-            Self::MovingStride | Self::CallTargets | Self::MediumFields
+            Self::MovingStride | Self::CallTargets | Self::MediumFields | Self::CompactFields
         ) {
             return 1 << 22;
         }
@@ -1583,6 +1585,7 @@ fn encode(
     trace: Option<&mut Vec<u8>>,
 ) -> Result<Vec<u8>, &'static str> {
     Ok(match profile {
+        Profile::CompactFields => prefix_mix::encode_compact(input),
         Profile::FourSymbols => return quad::encode(input),
         Profile::CallTargets => prefix_mix::encode_rows::<true>(input),
         Profile::MovingStride => prefix_mix::encode_rows::<false>(input),
@@ -1680,6 +1683,7 @@ fn encode_runs<B: Bits>(
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
     match profile {
+        Profile::CompactFields => return prefix_mix::decode_compact(input, size),
         Profile::FourSymbols => return quad::decode(input, size),
         Profile::CallTargets => return prefix_mix::decode_rows::<true>(input, size),
         Profile::MovingStride => return prefix_mix::decode_rows::<false>(input, size),
