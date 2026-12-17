@@ -1,6 +1,8 @@
 """RFC 0162. Research-only wide block sorting with bounded entropy pieces."""
 
-from collections import deque
+from collections import Counter, deque
+import codecs
+import string
 import os
 import shutil
 import struct
@@ -64,7 +66,42 @@ def x86_elf(header):
     return header.startswith(b"\x7fELF\x02\x01") and header[18:20] == b"\x3e\x00"
 
 
+def record_text(sample, delimited=False):
+    """RFC 0231. Inspect at most the initial 64 KiB, ignoring the partial line."""
+    if b"\0" in sample:
+        return False
+    try:
+        # A partial multibyte character at the sample boundary is valid.
+        codecs.utf_8_decode(sample, "strict", False)
+    except UnicodeDecodeError:
+        return False
+    lines = sample.split(b"\n")[:-1]
+    n = len(lines)
+    if n < 64:
+        return False
+    # RFC 0232. Two-column records may have little other punctuation.
+    if delimited and any(10 * sum(c in line for line in lines) >= 9 * n
+                         for c in (b"\t", b";")):
+        return True
+    if 12 * sum(sample.count(c) for c in string.punctuation.encode("ascii")) < len(sample):
+        return False
+    prefixes = Counter(line[:4] for line in lines)
+    if 5 * len(prefixes) <= n:
+        return True
+    if any(len(key) == 4 and 4 * count >= 3 * n for key, count in prefixes.items()):
+        return True
+    return any(4 * sum(line.count(c) >= 4 for line in lines) >= 3 * n
+               for c in b"\t,;|")
+
+
 def select(source, option):
+    if option in (b"RL18", b"RD18"):
+        if 256 << 10 <= source.stat().st_size <= 4 << 20:
+            with source.open("rb") as stream:
+                sample = stream.read(65536)
+                if record_text(sample, option == b"RD18") and not balanced_four(stream, sample):
+                    return b"RF18"
+        return select(source, b"BF11")
     if option in (b"BF11", b"MC12"):
         size = source.stat().st_size
         if not (1 << 20 < size <= 8 << 20):
