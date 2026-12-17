@@ -41,6 +41,8 @@ enum Profile {
     OddsSmooth,
     OddsChain,
     ExtendedChain,
+    MediumFields,
+    FourSymbols,
     MovingStride,
     CallTargets,
     CalibratedLean,
@@ -91,6 +93,8 @@ impl Profile {
             "FLD1" => Ok(Self::Fields),
             "FLW1" => Ok(Self::WrappedFields),
             "PWR1" => Ok(Self::Wrapped),
+            "QD12" => Ok(Self::FourSymbols),
+            "MF12" => Ok(Self::MediumFields),
             "CT12" => Ok(Self::CallTargets),
             "MS12" => Ok(Self::MovingStride),
             "FC12" => Ok(Self::CalibratedLean),
@@ -204,7 +208,13 @@ impl Profile {
     }
 
     fn max_block(self) -> usize {
-        if matches!(self, Self::MovingStride | Self::CallTargets) {
+        if matches!(self, Self::FourSymbols) {
+            return 1 << 23;
+        }
+        if matches!(
+            self,
+            Self::MovingStride | Self::CallTargets | Self::MediumFields
+        ) {
             return 1 << 22;
         }
         if matches!(
@@ -711,6 +721,7 @@ impl ContextSwitch {
 }
 
 mod prefix_mix;
+mod quad;
 mod run_alphabet;
 mod run_length_cache;
 mod run_mix;
@@ -1566,28 +1577,34 @@ impl Runs {
     }
 }
 
-fn encode(input: &[u8], profile: Profile, trace: Option<&mut Vec<u8>>) -> Vec<u8> {
-    match profile {
-        Profile::CallTargets => return prefix_mix::encode_rows::<true>(input),
-        Profile::MovingStride => return prefix_mix::encode_rows::<false>(input),
-        Profile::CalibratedLean => return prefix_mix::encode::<true, true>(input),
-        Profile::Lean => return prefix_mix::encode::<false, true>(input),
-        Profile::Prefix => return prefix_mix::encode::<false, false>(input),
-        Profile::Fields => return prefix_mix::encode::<true, false>(input),
-        Profile::CalibratedWrap => return prefix_mix::wrap::encode::<true, true>(input),
-        Profile::LeanWrapped => return prefix_mix::wrap::encode::<false, true>(input),
-        Profile::Wrapped => return prefix_mix::wrap::encode::<false, false>(input),
-        Profile::WrappedFields => return prefix_mix::wrap::encode::<true, false>(input),
-        _ => (),
-    }
-    let method = profile;
-    let profile = method.predictor();
-    if matches!(profile, Profile::Raster) {
-        return run_mix::encode_rows(input);
-    }
-    let mut coder = Calibrated::new(run_mix::Wrapper::new(Encoder::new(), method), profile);
-    encode_runs(input, profile, trace, &mut coder);
-    coder.raw.raw.finish()
+fn encode(
+    input: &[u8],
+    profile: Profile,
+    trace: Option<&mut Vec<u8>>,
+) -> Result<Vec<u8>, &'static str> {
+    Ok(match profile {
+        Profile::FourSymbols => return quad::encode(input),
+        Profile::CallTargets => prefix_mix::encode_rows::<true>(input),
+        Profile::MovingStride => prefix_mix::encode_rows::<false>(input),
+        Profile::CalibratedLean => prefix_mix::encode::<true, true>(input),
+        Profile::Lean => prefix_mix::encode::<false, true>(input),
+        Profile::Prefix => prefix_mix::encode::<false, false>(input),
+        Profile::Fields | Profile::MediumFields => prefix_mix::encode::<true, false>(input),
+        Profile::CalibratedWrap => prefix_mix::wrap::encode::<true, true>(input),
+        Profile::LeanWrapped => prefix_mix::wrap::encode::<false, true>(input),
+        Profile::Wrapped => prefix_mix::wrap::encode::<false, false>(input),
+        Profile::WrappedFields => prefix_mix::wrap::encode::<true, false>(input),
+        _ => {
+            let method = profile;
+            let profile = method.predictor();
+            if matches!(profile, Profile::Raster) {
+                return Ok(run_mix::encode_rows(input));
+            }
+            let mut coder = Calibrated::new(run_mix::Wrapper::new(Encoder::new(), method), profile);
+            encode_runs(input, profile, trace, &mut coder);
+            coder.raw.raw.finish()
+        }
+    })
 }
 
 fn encode_runs<B: Bits>(
@@ -1663,12 +1680,15 @@ fn encode_runs<B: Bits>(
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
     match profile {
+        Profile::FourSymbols => return quad::decode(input, size),
         Profile::CallTargets => return prefix_mix::decode_rows::<true>(input, size),
         Profile::MovingStride => return prefix_mix::decode_rows::<false>(input, size),
         Profile::CalibratedLean => return prefix_mix::decode::<true, true>(input, size),
         Profile::Lean => return prefix_mix::decode::<false, true>(input, size),
         Profile::Prefix => return prefix_mix::decode::<false, false>(input, size),
-        Profile::Fields => return prefix_mix::decode::<true, false>(input, size),
+        Profile::Fields | Profile::MediumFields => {
+            return prefix_mix::decode::<true, false>(input, size);
+        }
         Profile::CalibratedWrap => return prefix_mix::wrap::decode::<true, true>(input, size),
         Profile::LeanWrapped => return prefix_mix::wrap::decode::<false, true>(input, size),
         Profile::Wrapped => return prefix_mix::wrap::decode::<false, false>(input, size),
@@ -1773,11 +1793,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if input.len() > profile.max_block() {
                 return Err("invalid run input extent".into());
             }
-            encode(&input, profile, None)
+            encode(&input, profile, None)?
         }
         [mode, _, _] if mode == "trace-rank" && input.len() <= Profile::Large.max_block() => {
             let mut trace = Vec::new();
-            encode(&input, Profile::Large, Some(&mut trace));
+            encode(&input, Profile::Large, Some(&mut trace))?;
             trace
         }
         [mode, _, _, size, profile] if mode == "decode" => {
@@ -1833,7 +1853,7 @@ mod tests {
             ),
         ] {
             assert_eq!(decode(payload, input.len(), profile).unwrap(), input);
-            assert_eq!(encode(input, profile, None), payload);
+            assert_eq!(encode(input, profile, None).unwrap(), payload);
         }
     }
 
@@ -1846,8 +1866,8 @@ mod tests {
         ] {
             assert_eq!(wide.max_block(), 200_000_000);
             assert_eq!(normal.max_block(), 128 << 20);
-            let payload = encode(&data, wide, None);
-            assert_eq!(payload, encode(&data, normal, None));
+            let payload = encode(&data, wide, None).unwrap();
+            assert_eq!(payload, encode(&data, normal, None).unwrap());
             assert_eq!(decode(&payload, data.len(), wide).unwrap(), data);
         }
     }
@@ -1975,7 +1995,7 @@ mod tests {
             (Profile::SupportAdaptive, 0xb5f2411450093ce2),
             (Profile::SupportChain, 0xc6e0e24b9027261b),
         ] {
-            let payload = encode(&runs, profile, None);
+            let payload = encode(&runs, profile, None).unwrap();
             let digest = payload.iter().fold(0xcbf29ce484222325u64, |h, &b| {
                 (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
             });
@@ -2000,8 +2020,8 @@ mod tests {
     fn trace_records_the_older_run_without_changing_the_payload() {
         let input = b"ABAC";
         let mut trace = Vec::new();
-        let payload = encode(input, Profile::Large, Some(&mut trace));
-        assert_eq!(payload, encode(input, Profile::Large, None));
+        let payload = encode(input, Profile::Large, Some(&mut trace)).unwrap();
+        assert_eq!(payload, encode(input, Profile::Large, None).unwrap());
         assert_eq!(trace.len(), 8);
         let first = u32::from_le_bytes(trace[..4].try_into().unwrap());
         let second = u32::from_le_bytes(trace[4..].try_into().unwrap());
@@ -2077,7 +2097,7 @@ mod tests {
             Profile::RunSiteChain,
             Profile::RunSiteSmooth,
         ] {
-            let payload = encode(&input, profile, None);
+            let payload = encode(&input, profile, None).unwrap();
             assert_eq!(decode(&payload, input.len(), profile).unwrap(), input);
             assert!(decode(&[], input.len(), profile).is_err());
         }
