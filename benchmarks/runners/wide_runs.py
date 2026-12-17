@@ -140,6 +140,16 @@ def select(source, option):
     if option == b"LEAN12":
         method = select(source, b"AUTO9")
         return {b"PFX1": b"LA12", b"PWR1": b"LW12"}.get(method, method)
+    if option == b"AUTO11":
+        if source.stat().st_size > 1 << 20:
+            return select(source, b"AUTO10")
+        lag = base.raster_stride(source)
+        if lag:
+            return b"MS12" if lag <= 56 else b"RBC1"
+        return b"FLW1" if regular_lines(source) else b"LG32"
+    if option == b"LAG32":
+        method = select(source, b"AUTO10")
+        return b"LG32" if method == b"FLD1" else method
     if option == b"AUTO10":
         method = select(source, b"AUTO9")
         return {b"PFX1": b"FLD1", b"PWR1": b"FLW1"}.get(method, method)

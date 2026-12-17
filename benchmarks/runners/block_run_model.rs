@@ -44,6 +44,7 @@ enum Profile {
     MediumFields,
     CompactFields,
     RecordFields,
+    LagFields,
     FourSymbols,
     MovingStride,
     CallTargets,
@@ -96,6 +97,7 @@ impl Profile {
             "FLW1" => Ok(Self::WrappedFields),
             "PWR1" => Ok(Self::Wrapped),
             "QD12" => Ok(Self::FourSymbols),
+            "LG32" => Ok(Self::LagFields),
             "RF18" => Ok(Self::RecordFields),
             "SF11" => Ok(Self::CompactFields),
             "MF12" => Ok(Self::MediumFields),
@@ -234,6 +236,7 @@ impl Profile {
                 | Self::Prefix
                 | Self::Wrapped
                 | Self::Fields
+                | Self::LagFields
                 | Self::WrappedFields
         ) {
             return 1 << 20;
@@ -1591,6 +1594,7 @@ fn encode(
     trace: Option<&mut Vec<u8>>,
 ) -> Result<Vec<u8>, &'static str> {
     Ok(match profile {
+        Profile::LagFields => prefix_mix::encode_lags(input),
         Profile::RecordFields => prefix_mix::encode_records(input),
         Profile::CompactFields => prefix_mix::encode_compact(input),
         Profile::FourSymbols => return quad::encode(input),
@@ -1690,6 +1694,7 @@ fn encode_runs<B: Bits>(
 
 fn decode(input: &[u8], size: usize, profile: Profile) -> Result<Vec<u8>, &'static str> {
     match profile {
+        Profile::LagFields => return prefix_mix::decode_lags(input, size),
         Profile::RecordFields => return prefix_mix::decode_records(input, size),
         Profile::CompactFields => return prefix_mix::decode_compact(input, size),
         Profile::FourSymbols => return quad::decode(input, size),
