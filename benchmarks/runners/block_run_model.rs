@@ -1761,6 +1761,8 @@ mod disagreement_probe;
 #[cfg(disagreement_probe)]
 mod rank_probe;
 
+mod small_frame;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     #[cfg(disagreement_probe)]
@@ -1785,6 +1787,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if mode == "score-disagreement" || mode == "score-disagreement-32" {
             return disagreement_probe::run(input, mode == "score-disagreement-32");
         }
+    }
+    match args.as_slice() {
+        [op, src, dst] if op == "small-pack" || op == "small-mix" => {
+            return save(dst, &small_frame::run(src, None, op == "small-mix")?);
+        }
+        [op, src, dst, limit] if op == "small-unpack" => {
+            return save(dst, &small_frame::run(src, Some(limit.parse()?), false)?);
+        }
+        _ => {}
     }
     let limit = match args.as_slice() {
         [mode, _, _, _, profile] if mode == "decode" => {
@@ -1826,13 +1837,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     };
-    let mut output = BufWriter::new(
-        File::options()
-            .write(true)
-            .create_new(true)
-            .open(&args[2])?,
-    );
-    output.write_all(&result)?;
+    save(&args[2], &result)
+}
+
+fn save(path: &str, result: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    let mut output = BufWriter::new(File::options().write(true).create_new(true).open(path)?);
+    output.write_all(result)?;
     output.flush()?;
     Ok(())
 }
