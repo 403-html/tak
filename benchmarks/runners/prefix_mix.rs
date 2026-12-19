@@ -1,4 +1,5 @@
 //! RFC 0163. Small-file bit contexts.
+pub(super) mod cache;
 mod fields;
 mod rows;
 pub(super) mod wrap;
@@ -368,16 +369,7 @@ fn predict<
             length = 0;
         }
         h = (h << 8) | u32::from(b);
-        let class = match b {
-            b'a'..=b'z' => 1,
-            b'A'..=b'Z' => 2,
-            b'0'..=b'9' => 3,
-            b' ' => 4,
-            b'\n' => 5,
-            0 => 6,
-            128..=255 => 7,
-            _ => 8,
-        };
+        let class = byte_class(b);
         classes = (classes << 4) | class;
         if FULL_FIELDS || compact || records {
             fields.observe(b);
@@ -675,5 +667,18 @@ mod tests {
             wrap::decode::<true, false>(&wrap::encode::<true, false>(&data), data.len()).unwrap(),
             data
         );
+    }
+}
+
+fn byte_class(b: u8) -> u32 {
+    match b {
+        b'a'..=b'z' => 1,
+        b'A'..=b'Z' => 2,
+        b'0'..=b'9' => 3,
+        b' ' => 4,
+        b'\n' => 5,
+        0 => 6,
+        128..=255 => 7,
+        _ => 8,
     }
 }

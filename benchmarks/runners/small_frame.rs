@@ -49,21 +49,36 @@ fn select(data: &[u8], mixed: bool) -> &'static str {
     if let Some(lag) = raster(data, mixed) {
         return if mixed && lag <= 56 { "MS12" } else { "RBC1" };
     }
+    if regular_lines(data, false) {
+        "FW12"
+    } else {
+        "FC12"
+    }
+}
+fn regular_lines(data: &[u8], wide: bool) -> bool {
     let mut sizes = [0usize; 121];
     let mut n = 0;
+    let mut total = 0;
     for line in data[..data.len().min(65536)].split_inclusive(|&b| b == b'\n') {
         if line.last() == Some(&b'\n') {
             n += 1;
+            total += line.len();
             if line.len() <= 121 {
                 sizes[line.len() - 1] += 1;
             }
         }
     }
-    if n >= 64 && (40..=120).any(|w| 2 * sizes[w - 9..=w].iter().sum::<usize>() >= n) {
-        "FW12"
-    } else {
-        "FC12"
+    if n < 64 {
+        return false;
     }
+    if (40..=120).any(|w| 2 * sizes[w - 9..=w].iter().sum::<usize>() >= n) {
+        return true;
+    }
+    // Count complete bytes in ten-length windows starting at 64 or more.
+    wide && (73..=120).any(|w| {
+        let bytes = (w - 9..=w).map(|i| (i + 1) * sizes[i]).sum::<usize>();
+        5 * bytes >= 2 * total
+    })
 }
 
 fn slim<const ENCODE: bool>(
@@ -90,6 +105,16 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
     let mut stride = 0;
     let fast = matches!(mode, "small-slim" | "small-mass");
     let magic = match mode {
+        "small-cache" | "small-light" | "small-prose" => match raster(data, true) {
+            Some(8..=56) => "CR10",
+            Some(lag) => {
+                stride = lag;
+                "SP01"
+            }
+            None if regular_lines(data, mode == "small-prose") => "CW10",
+            None if mode == "small-light" => "CL10",
+            None => "CN10",
+        },
         "small-sort" => "TBR1",
         "small-columns" | "small-slim" | "small-mass" => {
             let sample = &data[..data.len().min(65536)];
@@ -136,7 +161,9 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
         } else {
             (source, 1)
         };
-        let payload = if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
+        let payload = if matches!(method, "CN10" | "CW10" | "CR10" | "CL10") {
+            super::prefix_mix::cache::encode(source, method)
+        } else if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
             let mut coder = super::Encoder::new();
             slim::<true>(method, &mut coder, &mut source.to_vec(), stride)?;
             coder.finish()
@@ -166,7 +193,11 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     if data.len() < 12
         || !matches!(
             &data[..4],
-            b"BIN1"
+            b"CN10"
+                | b"CL10"
+                | b"CR10"
+                | b"CW10"
+                | b"BIN1"
                 | b"SP01"
                 | b"FC12"
                 | b"FW12"
@@ -220,7 +251,9 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     {
         return Err("invalid small block");
     }
-    let out = if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
+    let out = if matches!(method, "CN10" | "CW10" | "CR10" | "CL10") {
+        super::prefix_mix::cache::decode(payload, size, method)?
+    } else if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
         let mut coder = super::Decoder::new(payload);
         let mut out = vec![0; size];
         slim::<false>(method, &mut coder, &mut out, stride)?;
@@ -272,6 +305,67 @@ pub(super) fn run(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cache_routes_and_limits() {
+        let mut seed = 7u32;
+        let noise: Vec<u8> = (0..18000)
+            .map(|_| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                (seed >> 24) as u8
+            })
+            .collect();
+        let lines = [vec![b'a'; 45], vec![b'\n']].concat().repeat(70);
+        let rows: Vec<_> = (0..20000).map(|i| (i % 13) as u8).collect();
+        let wide: Vec<_> = (0..20000).map(|i| (i % 113) as u8).collect();
+        for (mode, direct) in [("small-cache", b"CN10"), ("small-light", b"CL10")] {
+            assert!(pack(&vec![0; MAX + 1], mode).is_err());
+            for (id, data) in [
+                (direct, &[][..]),
+                (direct, &noise),
+                (direct, &b"test repeated history ".repeat(512)),
+                (b"CW10", &lines),
+                (b"CR10", &rows),
+                (b"SP01", &wide),
+            ] {
+                let frame = pack(data, mode).unwrap();
+                assert_eq!(&frame[..4], id);
+                assert_eq!(unpack(&frame, data.len()).unwrap(), data);
+                assert!(unpack(&frame[..frame.len() - 1], MAX).is_err());
+                if !data.is_empty() {
+                    assert!(unpack(&frame, data.len() - 1).is_err());
+                    for i in [0, 4, 12, 16, 20, 24, if id == b"SP01" { 30 } else { 28 }] {
+                        let mut bad = frame.clone();
+                        bad[i] ^= 0xff;
+                        assert!(unpack(&bad, MAX).is_err(), "{mode} {id:?} at {i}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wide_paragraphs_use_the_existing_folded_frame() {
+        for (width, id) in [(53, b"CN10"), (63, b"CN10"), (64, b"CW10"), (78, b"CW10")] {
+            let data = [vec![b'a'; width], b"\n.b\n.c\n".to_vec()]
+                .concat()
+                .repeat(32);
+            let frame = pack(&data, "small-prose").unwrap();
+            assert_eq!(&frame[..4], id);
+            assert_eq!(unpack(&frame, MAX).unwrap(), data);
+            assert_eq!(&pack(&data, "small-cache").unwrap()[..4], b"CN10");
+        }
+    }
+
+    #[test]
+    fn cache_decoder_vector() {
+        let frame = [
+            0x43, 0x4e, 0x31, 0x30, 14, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 1, 0, 0, 0, 13, 0, 0, 0,
+            0xbf, 0x9a, 0x0d, 0x87, 0x62, 0x68, 0xf3, 0xce, 0xb2, 0x3a, 0xce, 0xec, 0x35, 0xad,
+            0x49, 0x2b, 0x50,
+        ];
+        assert_eq!(unpack(&frame, 14).unwrap(), b"banana bandana");
+    }
+
     #[test]
     fn mass_frames_are_distinct_and_bounded() {
         let text = b"as the sun sets on the water ".repeat(512);
