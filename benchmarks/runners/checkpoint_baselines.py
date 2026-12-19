@@ -30,10 +30,11 @@ def measure(args, cwd, stdout, env):
 
 def run(profile, exe, src, tmp, config=None):
     out = tmp / 'restored'
-    arc = tmp / {'ppmd': 'a.7z', 'zpaq5': 'a.zpaq', 'lrzip': 'a.lrz'}.get(profile, 'artifact')
+    arc = tmp / {'ppm64': 'a.7z', 'ppmd': 'a.7z', 'zpaq5': 'a.zpaq', 'lrzip': 'a.lrz'}.get(profile, 'artifact')
     enc_stdout = dec_stdout = os.devnull
-    if profile == 'ppmd':
-        enc = ['a', '-t7z', '-m0=PPMd:mem=1630m:o=10', '-mmt=1', '-mtm=off', arc, src.name]
+    if profile in ('ppmd', 'ppm64'):
+        memory = 64 if profile == 'ppm64' else 1630
+        enc = ['a', '-t7z', f'-m0=PPMd:mem={memory}m:o=10', '-mmt=1', '-mtm=off', arc, src.name]
         dec = ['x', '-so', arc]
         dec_stdout = out
     elif profile == 'max6':

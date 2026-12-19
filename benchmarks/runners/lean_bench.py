@@ -12,6 +12,8 @@ import checkpoint_baselines as cb
 
 
 def case(method, path, tmp, args):
+    if method == 'ppm64':
+        return cb.run(method, '7za', path, tmp)
     if method == 'bz16':
         return cb.run(method, 'bzip3', path, tmp)
     if method == 'zpaq5':
@@ -24,7 +26,7 @@ def case(method, path, tmp, args):
         return cb.measure([*runner, mode, *tools, *params], tmp, os.devnull, os.environ)
 
     modes = {'NATIVE12': 'small-pack', 'NMIX12': 'small-mix', 'NSORT': 'small-sort',
-             'NSLIM': 'small-slim', 'NCOL': 'small-columns'}
+             'NMASS': 'small-mass', 'NSLIM': 'small-slim', 'NCOL': 'small-columns'}
     if method in modes:
         mode = modes[method]
         enc = cb.measure([args.model, mode, path, art], tmp, os.devnull, os.environ)

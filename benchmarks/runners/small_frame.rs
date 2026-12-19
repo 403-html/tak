@@ -74,7 +74,8 @@ fn slim<const ENCODE: bool>(
 ) -> Result<(), &'static str> {
     use super::run_mix::slim;
     match method {
-        "SL04" => slim::runs::<ENCODE>(raw, data)?,
+        "SM04" => slim::runs::<ENCODE, 12>(raw, data)?,
+        "SL04" => slim::runs::<ENCODE, 6>(raw, data)?,
         "BIN1" => slim::binary(raw, data),
         "SP01" => slim::spatial(raw, data, stride),
         _ => return Err("unknown slim method"),
@@ -87,10 +88,10 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
         return Err("oversized small input");
     }
     let mut stride = 0;
-    let fast = mode == "small-slim";
+    let fast = matches!(mode, "small-slim" | "small-mass");
     let magic = match mode {
         "small-sort" => "TBR1",
-        "small-columns" | "small-slim" => {
+        "small-columns" | "small-slim" | "small-mass" => {
             let sample = &data[..data.len().min(65536)];
             if let Some(lag) = raster(data, true) {
                 stride = lag;
@@ -106,7 +107,13 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
                     "TCF9"
                 }
             } else {
-                if fast { "SL04" } else { "TBR1" }
+                if mode == "small-mass" {
+                    "SM04"
+                } else if fast {
+                    "SL04"
+                } else {
+                    "TBR1"
+                }
             }
         }
         _ => select(data, mode == "small-mix"),
@@ -122,14 +129,14 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
         } else {
             (data, magic)
         };
-        let (source, primary) = if matches!(method, "TBR1" | "SL04" | "TCF9") {
+        let (source, primary) = if matches!(method, "TBR1" | "SM04" | "SL04" | "TCF9") {
             let (bytes, index) = super::small_sort::sort(source);
             sorted = bytes;
             (sorted.as_slice(), index)
         } else {
             (source, 1)
         };
-        let payload = if matches!(method, "SL04" | "BIN1" | "SP01") {
+        let payload = if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
             let mut coder = super::Encoder::new();
             slim::<true>(method, &mut coder, &mut source.to_vec(), stride)?;
             coder.finish()
@@ -166,6 +173,7 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
                 | b"RBC1"
                 | b"MS12"
                 | b"TBR1"
+                | b"SM04"
                 | b"SL04"
                 | b"TCF9"
                 | b"BC01"
@@ -187,7 +195,7 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     let size = size as usize;
     let [len, marker, coded, crc] =
         [12, 16, 20, 24].map(|i| u32::from_le_bytes(data[i..i + 4].try_into().unwrap()));
-    let sorted = matches!(&data[..4], b"TBR1" | b"SL04" | b"TCF9" | b"BC01");
+    let sorted = matches!(&data[..4], b"TBR1" | b"SM04" | b"SL04" | b"TCF9" | b"BC01");
     let (stride, payload, method) = if has_stride {
         if data.len() < HEADER + 2 {
             return Err("missing column stride");
@@ -212,7 +220,7 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     {
         return Err("invalid small block");
     }
-    let out = if matches!(method, "SL04" | "BIN1" | "SP01") {
+    let out = if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
         let mut coder = super::Decoder::new(payload);
         let mut out = vec![0; size];
         slim::<false>(method, &mut coder, &mut out, stride)?;
@@ -264,6 +272,34 @@ pub(super) fn run(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mass_frames_are_distinct_and_bounded() {
+        let text = b"as the sun sets on the water ".repeat(512);
+        for data in [
+            vec![],
+            vec![255],
+            text,
+            (0..=255).cycle().take(9000).collect(),
+        ] {
+            let frame = pack(&data, "small-mass").unwrap();
+            assert_eq!(&frame[..4], b"SM04");
+            assert_eq!(unpack(&frame, data.len()).unwrap(), data);
+            if data.len() > 1 {
+                assert!(unpack(&frame, data.len() - 1).is_err());
+                assert!(unpack(&frame[..frame.len() - 1], MAX).is_err());
+                for i in [0, 12, 16, 20, 24, 28] {
+                    let mut bad = frame.clone();
+                    bad[i] ^= 0xff;
+                    assert!(unpack(&bad, MAX).is_err());
+                }
+            }
+        }
+        let data = b"one two three four five ".repeat(100);
+        let mut wrong = pack(&data, "small-mass").unwrap();
+        wrong[..4].copy_from_slice(b"SL04");
+        assert!(unpack(&wrong, MAX).is_err());
+        assert!(pack(&vec![1; MAX + 1], "small-mass").is_err());
+    }
     #[test]
     fn slim_routes_and_damage() {
         let cases = [
