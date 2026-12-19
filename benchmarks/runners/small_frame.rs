@@ -105,16 +105,24 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
     let mut stride = 0;
     let fast = matches!(mode, "small-slim" | "small-mass");
     let magic = match mode {
-        "small-cache" | "small-light" | "small-prose" => match raster(data, true) {
-            Some(8..=56) => "CR10",
-            Some(lag) => {
-                stride = lag;
-                "SP01"
+        "small-cache" | "small-light" | "small-prose" | "small-retain" => {
+            match raster(data, true) {
+                Some(8..=56) => "CR10",
+                Some(lag) => {
+                    stride = lag;
+                    "SP01"
+                }
+                None if regular_lines(data, matches!(mode, "small-prose" | "small-retain")) => {
+                    if mode == "small-retain" && data.len() > 131072 {
+                        "CW11"
+                    } else {
+                        "CW10"
+                    }
+                }
+                None if mode == "small-light" => "CL10",
+                None => "CN10",
             }
-            None if regular_lines(data, mode == "small-prose") => "CW10",
-            None if mode == "small-light" => "CL10",
-            None => "CN10",
-        },
+        }
         "small-sort" => "TBR1",
         "small-columns" | "small-slim" | "small-mass" => {
             let sample = &data[..data.len().min(65536)];
@@ -161,7 +169,7 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
         } else {
             (source, 1)
         };
-        let payload = if matches!(method, "CN10" | "CW10" | "CR10" | "CL10") {
+        let payload = if matches!(method, "CN10" | "CW11" | "CW10" | "CR10" | "CL10") {
             super::prefix_mix::cache::encode(source, method)
         } else if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
             let mut coder = super::Encoder::new();
@@ -197,6 +205,7 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
                 | b"CL10"
                 | b"CR10"
                 | b"CW10"
+                | b"CW11"
                 | b"BIN1"
                 | b"SP01"
                 | b"FC12"
@@ -251,7 +260,7 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     {
         return Err("invalid small block");
     }
-    let out = if matches!(method, "CN10" | "CW10" | "CR10" | "CL10") {
+    let out = if matches!(method, "CN10" | "CW11" | "CW10" | "CR10" | "CL10") {
         super::prefix_mix::cache::decode(payload, size, method)?
     } else if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
         let mut coder = super::Decoder::new(payload);
@@ -340,6 +349,33 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn retained_tree_boundary_and_damage() {
+        let mut seed = 41u32;
+        let data: Vec<u8> = (0..=131072)
+            .map(|i| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                if i % 64 == 63 {
+                    b'\n'
+                } else {
+                    b'a' + (seed >> 24) as u8 % 26
+                }
+            })
+            .collect();
+        let short = pack(&data[..131072], "small-retain").unwrap();
+        assert_eq!(&short[..4], b"CW10");
+        let frame = pack(&data, "small-retain").unwrap();
+        assert_eq!(&frame[..4], b"CW11");
+        assert_eq!(unpack(&frame, data.len()).unwrap(), data);
+        assert!(unpack(&frame, data.len() - 1).is_err());
+        assert!(unpack(&frame[..frame.len() - 1], MAX).is_err());
+        for i in [3, 16, 24, 28] {
+            let mut bad = frame.clone();
+            bad[i] ^= 1;
+            assert!(unpack(&bad, MAX).is_err());
         }
     }
 

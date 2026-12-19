@@ -3,10 +3,11 @@ use super::{Bits, byte_class, fields, hash, odds_tables, states, wrap};
 
 pub(in super::super) fn encode(data: &[u8], method: &str) -> Vec<u8> {
     match method {
-        "CW10" => wrap::encode_with(data, predict::<true, false>),
-        "CR10" => super::encode_with(data, predict::<true, true>),
-        "CN10" => super::encode_with(data, predict::<true, false>),
-        "CL10" => super::encode_with(data, predict::<false, false>),
+        "CW11" => wrap::encode_with(data, predict::<true, false, 21>),
+        "CW10" => wrap::encode_with(data, predict::<true, false, 20>),
+        "CR10" => super::encode_with(data, predict::<true, true, 20>),
+        "CN10" => super::encode_with(data, predict::<true, false, 20>),
+        "CL10" => super::encode_with(data, predict::<false, false, 20>),
         _ => unreachable!("internal cache method"),
     }
 }
@@ -16,10 +17,11 @@ pub(in super::super) fn decode(
     method: &str,
 ) -> Result<Vec<u8>, &'static str> {
     match method {
-        "CW10" => wrap::decode_with(payload, size, predict::<true, false>),
-        "CR10" => super::decode_with(payload, size, predict::<true, true>),
-        "CN10" => super::decode_with(payload, size, predict::<true, false>),
-        "CL10" => super::decode_with(payload, size, predict::<false, false>),
+        "CW11" => wrap::decode_with(payload, size, predict::<true, false, 21>),
+        "CW10" => wrap::decode_with(payload, size, predict::<true, false, 20>),
+        "CR10" => super::decode_with(payload, size, predict::<true, true, 20>),
+        "CN10" => super::decode_with(payload, size, predict::<true, false, 20>),
+        "CL10" => super::decode_with(payload, size, predict::<false, false, 20>),
         _ => Err("invalid cache method"),
     }
 }
@@ -29,11 +31,18 @@ struct Tree {
     tag: u16,
     nodes: [u16; 15],
 }
-fn predict<const CAL: bool, const ROWS: bool>(raw: &mut impl Bits, data: &mut [u8]) {
+fn predict<const CAL: bool, const ROWS: bool, const POWER: usize>(
+    raw: &mut impl Bits,
+    data: &mut [u8],
+) {
     let (log, inv) = odds_tables();
     let states = states(&log, true);
-    let mut table =
-        vec![Tree::default(); (data.len() * 8).next_power_of_two().clamp(16384, 1 << 20)];
+    let mut table = vec![
+        Tree::default();
+        (data.len() * 8)
+            .next_power_of_two()
+            .clamp(16384, 1 << POWER)
+    ];
     let mut cal = CAL.then(|| fields::Calibration::<false>::new(&inv));
     let mut weights = vec![[0i32; 24]; 1024];
     let mut older = 0u32;

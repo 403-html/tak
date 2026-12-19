@@ -1804,6 +1804,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     | "small-columns"
                     | "small-slim"
                     | "small-mass"
+                    | "small-retain"
                     | "small-prose"
                     | "small-cache"
                     | "small-light"

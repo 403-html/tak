@@ -28,7 +28,7 @@ def case(method, path, tmp, args):
         return cb.measure([*runner, mode, *tools, *params], tmp, os.devnull, os.environ)
 
     modes = {'NATIVE12': 'small-pack', 'NMIX12': 'small-mix', 'NSORT': 'small-sort',
-             'NPROSE': 'small-prose',
+             'NRETAIN': 'small-retain', 'NPROSE': 'small-prose',
              'NLIGHT': 'small-light', 'NCACHE': 'small-cache', 'NMASS': 'small-mass', 'NSLIM': 'small-slim', 'NCOL': 'small-columns'}
     if method in modes:
         mode = modes[method]
