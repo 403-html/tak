@@ -2,12 +2,15 @@
 use super::{Bits, Decoder, Encoder, hash, odds_tables, process};
 
 pub(crate) fn encode<const CALIBRATED: bool, const LEAN: bool>(data: &[u8]) -> Vec<u8> {
+    encode_with(data, process::<CALIBRATED, LEAN>)
+}
+pub(super) fn encode_with(data: &[u8], run: impl FnOnce(&mut Encoder, &mut [u8])) -> Vec<u8> {
     let mut coder = Encoder::new();
     let mut folded: Vec<u8> = data
         .iter()
         .map(|&b| if b == b'\n' { b' ' } else { b })
         .collect();
-    process::<CALIBRATED, LEAN>(&mut coder, &mut folded);
+    run(&mut coder, &mut folded);
     separators(&mut coder, &mut folded, Some(data));
     coder.finish()
 }
@@ -15,9 +18,16 @@ pub(crate) fn decode<const CALIBRATED: bool, const LEAN: bool>(
     payload: &[u8],
     size: usize,
 ) -> Result<Vec<u8>, &'static str> {
+    decode_with(payload, size, process::<CALIBRATED, LEAN>)
+}
+pub(super) fn decode_with<'a>(
+    payload: &'a [u8],
+    size: usize,
+    run: impl FnOnce(&mut Decoder<'a>, &mut [u8]),
+) -> Result<Vec<u8>, &'static str> {
     let mut coder = Decoder::new(payload);
     let mut out = vec![0; size];
-    process::<CALIBRATED, LEAN>(&mut coder, &mut out);
+    run(&mut coder, &mut out);
     if out.contains(&b'\n') {
         return Err("line feed in folded data");
     }
