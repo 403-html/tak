@@ -66,24 +66,47 @@ fn select(data: &[u8], mixed: bool) -> &'static str {
     }
 }
 
+fn slim<const ENCODE: bool>(
+    method: &str,
+    raw: &mut impl super::Bits,
+    data: &mut [u8],
+    stride: usize,
+) -> Result<(), &'static str> {
+    use super::run_mix::slim;
+    match method {
+        "SL04" => slim::runs::<ENCODE>(raw, data)?,
+        "BIN1" => slim::binary(raw, data),
+        "SP01" => slim::spatial(raw, data, stride),
+        _ => return Err("unknown slim method"),
+    }
+    Ok(())
+}
+
 fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
     if data.len() > MAX {
         return Err("oversized small input");
     }
     let mut stride = 0;
+    let fast = mode == "small-slim";
     let magic = match mode {
         "small-sort" => "TBR1",
-        "small-columns" => {
+        "small-columns" | "small-slim" => {
             let sample = &data[..data.len().min(65536)];
             if let Some(lag) = raster(data, true) {
                 stride = lag;
-                "BC01"
+                if fast && lag > 56 { "SP01" } else { "BC01" }
             } else if !sample.is_empty()
                 && 8 * sample.iter().filter(|&&b| b == 0).count() >= sample.len()
             {
-                if data.len() < 65536 { "FC12" } else { "TCF9" }
+                if fast {
+                    "BIN1"
+                } else if data.len() < 65536 {
+                    "FC12"
+                } else {
+                    "TCF9"
+                }
             } else {
-                "TBR1"
+                if fast { "SL04" } else { "TBR1" }
             }
         }
         _ => select(data, mode == "small-mix"),
@@ -93,20 +116,26 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
     if !data.is_empty() {
         let sorted;
         let grouped;
-        let (source, method) = if stride != 0 {
+        let (source, method) = if magic == "BC01" {
             grouped = super::small_sort::columns(data, stride, false);
             (grouped.as_slice(), "TBR1")
         } else {
             (data, magic)
         };
-        let (source, primary) = if matches!(method, "TBR1" | "TCF9") {
+        let (source, primary) = if matches!(method, "TBR1" | "SL04" | "TCF9") {
             let (bytes, index) = super::small_sort::sort(source);
             sorted = bytes;
             (sorted.as_slice(), index)
         } else {
             (source, 1)
         };
-        let payload = encode(source, Profile::parse(method)?, None)?;
+        let payload = if matches!(method, "SL04" | "BIN1" | "SP01") {
+            let mut coder = super::Encoder::new();
+            slim::<true>(method, &mut coder, &mut source.to_vec(), stride)?;
+            coder.finish()
+        } else {
+            encode(source, Profile::parse(method)?, None)?
+        };
         if !(1..=2 * data.len() + 8).contains(&payload.len()) {
             return Err("invalid payload size");
         }
@@ -130,7 +159,16 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     if data.len() < 12
         || !matches!(
             &data[..4],
-            b"FC12" | b"FW12" | b"RBC1" | b"MS12" | b"TBR1" | b"TCF9" | b"BC01"
+            b"BIN1"
+                | b"SP01"
+                | b"FC12"
+                | b"FW12"
+                | b"RBC1"
+                | b"MS12"
+                | b"TBR1"
+                | b"SL04"
+                | b"TCF9"
+                | b"BC01"
         )
     {
         return Err("invalid small header");
@@ -139,7 +177,8 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     if size > limit.min(MAX) as u64 {
         return Err("small output limit");
     }
-    if size == 0 && data.len() == 12 && &data[..4] != b"BC01" {
+    let has_stride = matches!(&data[..4], b"SP01" | b"BC01");
+    if size == 0 && data.len() == 12 && !has_stride {
         return Ok(Vec::new());
     }
     if size == 0 || data.len() < HEADER {
@@ -148,8 +187,8 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     let size = size as usize;
     let [len, marker, coded, crc] =
         [12, 16, 20, 24].map(|i| u32::from_le_bytes(data[i..i + 4].try_into().unwrap()));
-    let sorted = matches!(&data[..4], b"TBR1" | b"TCF9" | b"BC01");
-    let (stride, payload, method) = if &data[..4] == b"BC01" {
+    let sorted = matches!(&data[..4], b"TBR1" | b"SL04" | b"TCF9" | b"BC01");
+    let (stride, payload, method) = if has_stride {
         if data.len() < HEADER + 2 {
             return Err("missing column stride");
         }
@@ -157,7 +196,11 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
         if !(8..=512.min(size)).contains(&lag) {
             return Err("invalid column stride");
         }
-        (lag, &data[HEADER + 2..], "TBR1")
+        (
+            lag,
+            &data[HEADER + 2..],
+            if sorted { "TBR1" } else { "SP01" },
+        )
     } else {
         (0, &data[HEADER..], std::str::from_utf8(&data[..4]).unwrap())
     };
@@ -169,14 +212,23 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     {
         return Err("invalid small block");
     }
-    let profile = Profile::parse(method)?;
-    let out = decode(payload, size, profile)?;
+    let out = if matches!(method, "SL04" | "BIN1" | "SP01") {
+        let mut coder = super::Decoder::new(payload);
+        let mut out = vec![0; size];
+        slim::<false>(method, &mut coder, &mut out, stride)?;
+        if coder.at > payload.len() * 8 + 30 {
+            return Err("truncated slim payload");
+        }
+        out
+    } else {
+        decode(payload, size, Profile::parse(method)?)?
+    };
     let out = if sorted {
         super::small_sort::inverse(&out, marker as usize)?
     } else {
         out
     };
-    let out = if stride != 0 {
+    let out = if stride != 0 && sorted {
         super::small_sort::columns(&out, stride, true)
     } else {
         out
@@ -212,6 +264,45 @@ pub(super) fn run(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn slim_routes_and_damage() {
+        let cases = [
+            (b"SL04", b"banana bandana".repeat(90)),
+            (
+                b"BIN1",
+                (0..4096)
+                    .map(|i| if i % 3 == 0 { 0 } else { i as u8 })
+                    .collect(),
+            ),
+            (b"SP01", (0..20000).map(|i| (i % 113) as u8).collect()),
+            (b"BC01", (0..20000).map(|i| (i % 16) as u8).collect()),
+        ];
+        for (id, data) in cases {
+            let frame = pack(&data, "small-slim").unwrap();
+            assert_eq!(&frame[..4], id);
+            assert_eq!(unpack(&frame, data.len()).unwrap(), data);
+            assert!(unpack(&frame, data.len() - 1).is_err());
+            assert!(unpack(&frame[..frame.len() - 1], MAX).is_err());
+            let mut bad = frame.clone();
+            bad[24] ^= 1;
+            assert!(unpack(&bad, MAX).is_err());
+            if id == b"SP01" {
+                assert!(unpack(&frame[..29], MAX).is_err());
+                bad = frame.clone();
+                bad[28..30].copy_from_slice(&1u16.to_le_bytes());
+                assert!(unpack(&bad, MAX).is_err());
+            }
+            if matches!(id, b"BIN1" | b"SP01") {
+                bad = frame.clone();
+                bad[16..20].copy_from_slice(&2u32.to_le_bytes());
+                assert!(unpack(&bad, MAX).is_err());
+            }
+        }
+        for data in [vec![], vec![0], vec![1], vec![42; MAX]] {
+            let frame = pack(&data, "small-slim").unwrap();
+            assert_eq!(unpack(&frame, MAX).unwrap(), data);
+        }
+    }
     use super::*;
 
     #[test]

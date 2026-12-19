@@ -1,6 +1,7 @@
 //! RFC 0157. Integer logistic correction of the final zero frequency.
 use super::{Bits, Profile, adapt};
 mod rank_mass;
+pub(super) mod slim;
 use rank_mass::RankMass;
 pub(super) struct Wrapper<B> {
     pub raw: B,

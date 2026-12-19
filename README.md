@@ -30,9 +30,10 @@ measured TAK profile on Calgary and standard Canterbury. It reduces
 file sizes at the cost of slower coding. Its large-file path keeps
 the [existing enwik9 result under 1 GB](research/experiments/2026-12-16-bounded-pipeline.md).
 
-For faster encoding, [column sorting](research/experiments/2026-12-17-columns.md)
-beat xz -9 on total size and encode time across both small corpora.
-xz decoded faster. [Native MIX12](research/experiments/2026-12-17-native.md)
+On Calgary and Canterbury, [NSLIM](research/experiments/2026-12-17-slim.md)
+produced smaller totals than bzip3 and encoded faster than xz -9.
+bzip3 encoded faster than NSLIM. xz decoded faster.
+[Native MIX12](research/experiments/2026-12-17-native.md)
 beat ZPAQ method 5 on size, time and memory.
 
 - [Experiment reports](research/experiments/) document results, rejected approaches, and reproduction steps.
