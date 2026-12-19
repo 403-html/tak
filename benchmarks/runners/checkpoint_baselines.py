@@ -46,8 +46,8 @@ def run(profile, exe, src, tmp, config=None):
     elif profile == 'zpaq5':
         enc = ['a', arc, src.name, '-method', '5', '-threads', '1']
         dec = ['x', arc, src.name, '-to', out, '-threads', '1']
-    elif profile == 'bzip3':
-        enc = ['-e', '-b', '511', '-j', '1', '-c', src.name]
+    elif profile in ('bzip3', 'bz16'):
+        enc = ['-e', '-b', '16' if profile == 'bz16' else '511', '-j', '1', '-c', src.name]
         dec = ['-d', '-j', '1', '-c', arc]
         enc_stdout, dec_stdout = arc, out
     elif profile == 'lrzip':

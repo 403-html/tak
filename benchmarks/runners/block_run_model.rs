@@ -1798,7 +1798,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         [op, src, dst]
             if matches!(
                 op.as_str(),
-                "small-pack" | "small-mix" | "small-sort" | "small-columns"
+                "small-pack" | "small-mix" | "small-sort" | "small-columns" | "small-slim"
             ) =>
         {
             return save(dst, &small_frame::run(src, None, op)?);
