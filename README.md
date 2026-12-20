@@ -37,6 +37,8 @@ corpora. [NMEDIUM](research/experiments/2026-12-20-medium.md)
 extends that profile through 8 MiB. It beat ZPAQ method 5 on
 all three Canterbury Large file sizes and total time in both
 directions, with higher peak memory.
+[NASSOC](research/experiments/2026-12-20-tiny.md) beat ZPAQ max6 on
+Calgary total size with less than 16 MiB peak RSS in both directions.
 
 - [Experiment reports](research/experiments/) document results, rejected approaches, and reproduction steps.
 - [Benchmark methodology](benchmarks/methodology/phase-1.md) and [raw measurements](benchmarks/reports/raw/) document how the evidence was collected.

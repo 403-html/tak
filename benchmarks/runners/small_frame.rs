@@ -163,24 +163,30 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
             "MW23" if mode == "small-paired" && paired_lines(data) => "MP23",
             other => other,
         },
-        "small-cache" | "small-light" | "small-prose" | "small-retain" => {
-            match raster(data, true) {
-                Some(8..=56) => "CR10",
-                Some(lag) => {
-                    stride = lag;
-                    "SP01"
-                }
-                None if regular_lines(data, matches!(mode, "small-prose" | "small-retain")) => {
-                    if mode == "small-retain" && data.len() > 131072 {
-                        "CW11"
-                    } else {
-                        "CW10"
-                    }
-                }
-                None if mode == "small-light" => "CL10",
-                None => "CN10",
+        "small-cache" | "small-light" | "small-prose" | "small-retain" | "small-tiny"
+        | "small-assoc" => match raster(data, true) {
+            Some(8..=56) => "CR10",
+            Some(lag) => {
+                stride = lag;
+                "SP01"
             }
-        }
+            None if regular_lines(
+                data,
+                matches!(
+                    mode,
+                    "small-prose" | "small-retain" | "small-tiny" | "small-assoc"
+                ),
+            ) =>
+            {
+                if mode == "small-retain" && data.len() > 131072 {
+                    "CW11"
+                } else {
+                    "CW10"
+                }
+            }
+            None if mode == "small-light" => "CL10",
+            None => "CN10",
+        },
         "small-sort" => "TBR1",
         "small-columns" | "small-slim" | "small-mass" => {
             let sample = &data[..data.len().min(65536)];
@@ -208,6 +214,15 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
             }
         }
         _ => select(data, mode == "small-mix"),
+    };
+    let magic = match (mode, magic) {
+        ("small-tiny", "CN10") => "TN17",
+        ("small-tiny", "CW10") => "TW17",
+        ("small-tiny", "CR10") => "TR17",
+        ("small-assoc", "CN10") => "AN18",
+        ("small-assoc", "CW10") => "AW18",
+        ("small-assoc", "CR10") => "AR18",
+        _ => magic,
     };
     let mut out = magic.as_bytes().to_vec();
     out.extend((data.len() as u64).to_le_bytes());
@@ -239,7 +254,19 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
             super::prefix_mix::cache::encode(source, "MW23")
         } else if matches!(
             method,
-            "MN23" | "MW23" | "CN10" | "CW11" | "CW10" | "CR10" | "CL10"
+            "MN23"
+                | "MW23"
+                | "AN18"
+                | "AW18"
+                | "AR18"
+                | "TN17"
+                | "TW17"
+                | "TR17"
+                | "CN10"
+                | "CW11"
+                | "CW10"
+                | "CR10"
+                | "CL10"
         ) {
             super::prefix_mix::cache::encode(source, method)
         } else if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
@@ -276,6 +303,12 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
                 | b"MN23"
                 | b"MW23"
                 | b"QD12"
+                | b"AN18"
+                | b"AW18"
+                | b"AR18"
+                | b"TN17"
+                | b"TW17"
+                | b"TR17"
                 | b"CN10"
                 | b"CL10"
                 | b"CR10"
@@ -345,7 +378,19 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
         )?
     } else if matches!(
         method,
-        "MN23" | "MW23" | "CN10" | "CW11" | "CW10" | "CR10" | "CL10"
+        "MN23"
+            | "MW23"
+            | "AN18"
+            | "AW18"
+            | "AR18"
+            | "TN17"
+            | "TW17"
+            | "TR17"
+            | "CN10"
+            | "CW11"
+            | "CW10"
+            | "CR10"
+            | "CL10"
     ) {
         super::prefix_mix::cache::decode(payload, size, method)?
     } else if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
@@ -414,14 +459,19 @@ mod tests {
         let lines = [vec![b'a'; 45], vec![b'\n']].concat().repeat(70);
         let rows: Vec<_> = (0..20000).map(|i| (i % 13) as u8).collect();
         let wide: Vec<_> = (0..20000).map(|i| (i % 113) as u8).collect();
-        for (mode, direct) in [("small-cache", b"CN10"), ("small-light", b"CL10")] {
+        for (mode, direct, folded, row) in [
+            ("small-cache", b"CN10", b"CW10", b"CR10"),
+            ("small-light", b"CL10", b"CW10", b"CR10"),
+            ("small-tiny", b"TN17", b"TW17", b"TR17"),
+            ("small-assoc", b"AN18", b"AW18", b"AR18"),
+        ] {
             assert!(pack(&vec![0; MAX + 1], mode).is_err());
             for (id, data) in [
                 (direct, &[][..]),
                 (direct, &noise),
                 (direct, &b"test repeated history ".repeat(512)),
-                (b"CW10", &lines),
-                (b"CR10", &rows),
+                (folded, &lines),
+                (row, &rows),
                 (b"SP01", &wide),
             ] {
                 let frame = pack(data, mode).unwrap();

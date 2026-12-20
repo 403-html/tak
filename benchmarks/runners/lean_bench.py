@@ -30,6 +30,7 @@ def case(method, path, tmp, args):
     modes = {'NATIVE12': 'small-pack', 'NMIX12': 'small-mix', 'NSORT': 'small-sort',
              'NPAIRED': 'small-paired', 'NMEDIUM': 'small-medium',
              'NRETAIN': 'small-retain', 'NPROSE': 'small-prose',
+             'NTINY': 'small-tiny', 'NASSOC': 'small-assoc',
              'NLIGHT': 'small-light', 'NCACHE': 'small-cache', 'NMASS': 'small-mass', 'NSLIM': 'small-slim', 'NCOL': 'small-columns'}
     if method in modes:
         mode = modes[method]

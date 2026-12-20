@@ -3,13 +3,19 @@ use super::{Bits, byte_class, fields, hash, odds_tables, states, wrap};
 
 pub(in super::super) fn encode(data: &[u8], method: &str) -> Vec<u8> {
     match method {
-        "MW23" => wrap::encode_with(data, predict::<true, false, 23>),
-        "CW11" => wrap::encode_with(data, predict::<true, false, 21>),
-        "CW10" => wrap::encode_with(data, predict::<true, false, 20>),
-        "CR10" => super::encode_with(data, predict::<true, true, 20>),
-        "MN23" => super::encode_with(data, predict::<true, false, 23>),
-        "CN10" => super::encode_with(data, predict::<true, false, 20>),
-        "CL10" => super::encode_with(data, predict::<false, false, 20>),
+        "MW23" => wrap::encode_with(data, predict::<true, false, 23, 2>),
+        "CW11" => wrap::encode_with(data, predict::<true, false, 21, 2>),
+        "TW17" => wrap::encode_with(data, predict::<true, false, 17, 2>),
+        "AW18" => wrap::encode_with(data, predict::<true, false, 18, 8>),
+        "CW10" => wrap::encode_with(data, predict::<true, false, 20, 2>),
+        "TR17" => super::encode_with(data, predict::<true, true, 17, 2>),
+        "AR18" => super::encode_with(data, predict::<true, true, 18, 8>),
+        "CR10" => super::encode_with(data, predict::<true, true, 20, 2>),
+        "MN23" => super::encode_with(data, predict::<true, false, 23, 2>),
+        "TN17" => super::encode_with(data, predict::<true, false, 17, 2>),
+        "AN18" => super::encode_with(data, predict::<true, false, 18, 8>),
+        "CN10" => super::encode_with(data, predict::<true, false, 20, 2>),
+        "CL10" => super::encode_with(data, predict::<false, false, 20, 2>),
         _ => unreachable!("internal cache method"),
     }
 }
@@ -19,13 +25,19 @@ pub(in super::super) fn decode(
     method: &str,
 ) -> Result<Vec<u8>, &'static str> {
     match method {
-        "MW23" => wrap::decode_with(payload, size, predict::<true, false, 23>),
-        "CW11" => wrap::decode_with(payload, size, predict::<true, false, 21>),
-        "CW10" => wrap::decode_with(payload, size, predict::<true, false, 20>),
-        "CR10" => super::decode_with(payload, size, predict::<true, true, 20>),
-        "MN23" => super::decode_with(payload, size, predict::<true, false, 23>),
-        "CN10" => super::decode_with(payload, size, predict::<true, false, 20>),
-        "CL10" => super::decode_with(payload, size, predict::<false, false, 20>),
+        "MW23" => wrap::decode_with(payload, size, predict::<true, false, 23, 2>),
+        "CW11" => wrap::decode_with(payload, size, predict::<true, false, 21, 2>),
+        "TW17" => wrap::decode_with(payload, size, predict::<true, false, 17, 2>),
+        "AW18" => wrap::decode_with(payload, size, predict::<true, false, 18, 8>),
+        "CW10" => wrap::decode_with(payload, size, predict::<true, false, 20, 2>),
+        "TR17" => super::decode_with(payload, size, predict::<true, true, 17, 2>),
+        "AR18" => super::decode_with(payload, size, predict::<true, true, 18, 8>),
+        "CR10" => super::decode_with(payload, size, predict::<true, true, 20, 2>),
+        "MN23" => super::decode_with(payload, size, predict::<true, false, 23, 2>),
+        "TN17" => super::decode_with(payload, size, predict::<true, false, 17, 2>),
+        "AN18" => super::decode_with(payload, size, predict::<true, false, 18, 8>),
+        "CN10" => super::decode_with(payload, size, predict::<true, false, 20, 2>),
+        "CL10" => super::decode_with(payload, size, predict::<false, false, 20, 2>),
         _ => Err("invalid cache method"),
     }
 }
@@ -35,7 +47,7 @@ struct Tree {
     tag: u16,
     nodes: [u16; 15],
 }
-fn predict<const CAL: bool, const ROWS: bool, const POWER: usize>(
+fn predict<const CAL: bool, const ROWS: bool, const POWER: usize, const WAYS: usize>(
     raw: &mut impl Bits,
     data: &mut [u8],
 ) {
@@ -130,16 +142,21 @@ fn predict<const CAL: bool, const ROWS: bool, const POWER: usize>(
                 );
                 let idx = v as usize & (table.len() - 1);
                 let tag = ((v >> 16) as u16) | 1;
-                let idx = if table[idx].tag == tag {
-                    idx
-                } else if table[idx ^ 1].tag == tag
-                    || states[table[idx ^ 1].nodes[0] as usize].cost
+                // First matching tag wins. On a miss keep the first minimum in XOR order.
+                let base = idx;
+                let mut idx = base;
+                for offset in 0..WAYS {
+                    let k = base ^ offset;
+                    if table[k].tag == tag {
+                        idx = k;
+                        break;
+                    }
+                    if states[table[k].nodes[0] as usize].cost
                         < states[table[idx].nodes[0] as usize].cost
-                {
-                    idx ^ 1
-                } else {
-                    idx
-                };
+                    {
+                        idx = k;
+                    }
+                }
                 trees[i] = if table[idx].tag == tag {
                     table[idx]
                 } else {
