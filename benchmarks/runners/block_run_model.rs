@@ -1807,6 +1807,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     | "small-paired"
                     | "small-medium"
                     | "small-retain"
+                    | "small-tiny"
+                    | "small-assoc"
                     | "small-prose"
                     | "small-cache"
                     | "small-light"
