@@ -33,10 +33,10 @@ the [existing enwik9 result under 1 GB](research/experiments/2026-12-16-bounded-
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
 It took less than half the total time in each direction on both
-corpora. [NPROSE](research/experiments/2026-12-19-cache.md) used
-about 32 MiB less memory and decoded faster. [NMASS](research/experiments/2026-12-17-mass.md)
-trades larger files for faster coding. It beat 7-Zip PPMd on total
-size and xz -9 on encode time on both corpora.
+corpora. [NMEDIUM](research/experiments/2026-12-20-medium.md)
+extends that profile through 8 MiB. It beat ZPAQ method 5 on
+all three Canterbury Large file sizes and total time in both
+directions, with higher peak memory.
 
 - [Experiment reports](research/experiments/) document results, rejected approaches, and reproduction steps.
 - [Benchmark methodology](benchmarks/methodology/phase-1.md) and [raw measurements](benchmarks/reports/raw/) document how the evidence was collected.
