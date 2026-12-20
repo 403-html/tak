@@ -3,6 +3,7 @@ use super::{Profile, decode, encode};
 use std::io::Read;
 
 const MAX: usize = 1 << 20;
+const MEDIUM: usize = 8 << 20;
 const HEADER: usize = 28;
 
 fn crc32(data: &[u8]) -> u32 {
@@ -98,13 +99,70 @@ fn slim<const ENCODE: bool>(
     Ok(())
 }
 
+// RFC 0224. Scan the rest only if the sample is balanced.
+fn medium_method(data: &[u8]) -> &'static str {
+    let mut counts = [0usize; 256];
+    for &b in &data[..65536] {
+        counts[b as usize] += 1;
+    }
+    if counts.iter().filter(|&&n| n != 0).count() == 4
+        && counts.iter().all(|n| *n == 0 || (8192..=24576).contains(n))
+        && data[65536..].iter().all(|&b| counts[b as usize] != 0)
+    {
+        "QD12"
+    } else if regular_lines(data, true) {
+        "MW23"
+    } else {
+        "MN23"
+    }
+}
+
+fn paired_lines(data: &[u8]) -> bool {
+    let mut widths = [0usize; 121];
+    let mut total = 0;
+    for line in data[..65536].split_inclusive(|&b| b == 10) {
+        if line.last() == Some(&10) {
+            total += line.len();
+            if line.len() <= 121 {
+                widths[line.len() - 1] += line.len();
+            }
+        }
+    }
+    (73..=120).any(|w| 2 * widths[w - 9..=w].iter().sum::<usize>() > total)
+        && data
+            .split_inclusive(|&b| b == 10)
+            .all(|line| !line.ends_with(b"\n") || line.ends_with(b"\r\n"))
+}
+
+fn restore_pairs(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+    if data.len() + data.iter().filter(|&&b| b == 10).count() != size {
+        return Err("invalid paired length");
+    }
+    let mut out = Vec::with_capacity(size);
+    for &b in data {
+        if b == 10 {
+            out.push(13);
+        }
+        out.push(b);
+    }
+    Ok(out)
+}
+
 fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
-    if data.len() > MAX {
+    let medium = matches!(mode, "small-medium" | "small-paired");
+    if medium && data.len() <= MAX {
+        return pack(data, "small-retain");
+    }
+    if data.len() > MAX && (!medium || data.len() > MEDIUM) {
         return Err("oversized small input");
     }
     let mut stride = 0;
     let fast = matches!(mode, "small-slim" | "small-mass");
     let magic = match mode {
+        "small-medium" | "small-paired" => match medium_method(data) {
+            "MW23" if mode == "small-paired" && paired_lines(data) => "MP23",
+            other => other,
+        },
         "small-cache" | "small-light" | "small-prose" | "small-retain" => {
             match raster(data, true) {
                 Some(8..=56) => "CR10",
@@ -162,14 +220,27 @@ fn pack(data: &[u8], mode: &str) -> Result<Vec<u8>, &'static str> {
         } else {
             (data, magic)
         };
-        let (source, primary) = if matches!(method, "TBR1" | "SM04" | "SL04" | "TCF9") {
+        let normalized;
+        let (source, primary) = if magic == "MP23" {
+            normalized = data
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &b)| (b != 13 || data.get(i + 1) != Some(&10)).then_some(b))
+                .collect::<Vec<_>>();
+            (normalized.as_slice(), normalized.len() as u32)
+        } else if matches!(method, "TBR1" | "SM04" | "SL04" | "TCF9") {
             let (bytes, index) = super::small_sort::sort(source);
             sorted = bytes;
             (sorted.as_slice(), index)
         } else {
             (source, 1)
         };
-        let payload = if matches!(method, "CN10" | "CW11" | "CW10" | "CR10" | "CL10") {
+        let payload = if magic == "MP23" {
+            super::prefix_mix::cache::encode(source, "MW23")
+        } else if matches!(
+            method,
+            "MN23" | "MW23" | "CN10" | "CW11" | "CW10" | "CR10" | "CL10"
+        ) {
             super::prefix_mix::cache::encode(source, method)
         } else if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
             let mut coder = super::Encoder::new();
@@ -201,7 +272,11 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     if data.len() < 12
         || !matches!(
             &data[..4],
-            b"CN10"
+            b"MP23"
+                | b"MN23"
+                | b"MW23"
+                | b"QD12"
+                | b"CN10"
                 | b"CL10"
                 | b"CR10"
                 | b"CW10"
@@ -222,7 +297,9 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
         return Err("invalid small header");
     }
     let size = u64::from_le_bytes(data[4..12].try_into().unwrap());
-    if size > limit.min(MAX) as u64 {
+    let medium = matches!(&data[..4], b"MP23" | b"MN23" | b"MW23" | b"QD12");
+    let cap = if medium { MEDIUM } else { MAX };
+    if (medium && size <= MAX as u64) || size > limit.min(cap) as u64 {
         return Err("small output limit");
     }
     let has_stride = matches!(&data[..4], b"SP01" | b"BC01");
@@ -254,13 +331,22 @@ fn unpack(data: &[u8], limit: usize) -> Result<Vec<u8>, &'static str> {
     };
     if len as usize != size
         || !(1..=len).contains(&marker)
-        || (!sorted && marker != 1)
+        || (!sorted && method != "MP23" && marker != 1)
+        || (method == "MP23" && (marker >= len || marker < len.div_ceil(2)))
         || coded as usize != payload.len()
         || !(1..=2 * size + 8).contains(&payload.len())
     {
         return Err("invalid small block");
     }
-    let out = if matches!(method, "CN10" | "CW11" | "CW10" | "CR10" | "CL10") {
+    let out = if method == "MP23" {
+        restore_pairs(
+            &super::prefix_mix::cache::decode(payload, marker as usize, "MW23")?,
+            size,
+        )?
+    } else if matches!(
+        method,
+        "MN23" | "MW23" | "CN10" | "CW11" | "CW10" | "CR10" | "CL10"
+    ) {
         super::prefix_mix::cache::decode(payload, size, method)?
     } else if matches!(method, "SM04" | "SL04" | "BIN1" | "SP01") {
         let mut coder = super::Decoder::new(payload);
@@ -295,7 +381,9 @@ pub(super) fn run(
     mode: &str,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let max = if limit.is_some() {
-        2 * MAX + 10 + HEADER
+        2 * MEDIUM + 10 + HEADER
+    } else if matches!(mode, "small-medium" | "small-paired") {
+        MEDIUM
     } else {
         MAX
     };
@@ -350,6 +438,57 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_uniform_paired_lines_can_drop_cr() {
+        let line = [vec![b'a'; 72], vec![13, 10]].concat();
+        let mut sample = line.repeat(1000);
+        assert!(paired_lines(&sample));
+        sample.push(10);
+        assert!(!paired_lines(&sample));
+        assert!(!paired_lines(&b"abc\r\n".repeat(14000)));
+        assert_eq!(restore_pairs(b"\r\nx\n", 6).unwrap(), b"\r\r\nx\r\n");
+        assert!(restore_pairs(b"x\n", 2).is_err());
+        assert!(restore_pairs(b"x\n", 4).is_err());
+        let mut frame = vec![0; 29];
+        frame[..4].copy_from_slice(b"MP23");
+        frame[4..12].copy_from_slice(&(MEDIUM as u64).to_le_bytes());
+        frame[12..16].copy_from_slice(&(MEDIUM as u32).to_le_bytes());
+        frame[20] = 1;
+        for marker in [1, MEDIUM / 2 - 1, MEDIUM] {
+            frame[16..20].copy_from_slice(&(marker as u32).to_le_bytes());
+            assert_eq!(unpack(&frame, MEDIUM), Err("invalid small block"));
+        }
+    }
+
+    #[test]
+    fn medium_routes_and_limits() {
+        let short = b"small file";
+        assert_eq!(pack(short, "small-medium"), pack(short, "small-retain"));
+        let mut data = b"abcd".repeat(MAX / 4 + 1);
+        assert!(pack(&data, "small-retain").is_err());
+        let frame = pack(&data, "small-medium").unwrap();
+        assert_eq!(&frame[..4], b"QD12");
+        assert_eq!(unpack(&frame, data.len()).unwrap(), data);
+        assert!(unpack(&frame, MAX).is_err());
+        assert!(unpack(&frame[..frame.len() - 1], MEDIUM).is_err());
+        let mut bad = frame.clone();
+        bad[28] = bad[29];
+        assert!(unpack(&bad, MEDIUM).is_err());
+        data[MAX] = b'e';
+        assert_eq!(medium_method(&data), "MN23");
+        let line = [vec![b'a'; 63], vec![b'\n']].concat();
+        assert_eq!(medium_method(&line.repeat(MAX / 64 + 1)), "MW23");
+        for magic in [b"MP23", b"MN23", b"MW23", b"QD12"] {
+            for n in [0, MAX, MEDIUM + 1] {
+                let mut header = frame.clone();
+                header[..4].copy_from_slice(magic);
+                header[4..12].copy_from_slice(&(n as u64).to_le_bytes());
+                assert_eq!(unpack(&header, usize::MAX), Err("small output limit"));
+            }
+        }
+        assert!(pack(&vec![0; MEDIUM + 1], "small-medium").is_err());
     }
 
     #[test]

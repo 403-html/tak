@@ -3,9 +3,11 @@ use super::{Bits, byte_class, fields, hash, odds_tables, states, wrap};
 
 pub(in super::super) fn encode(data: &[u8], method: &str) -> Vec<u8> {
     match method {
+        "MW23" => wrap::encode_with(data, predict::<true, false, 23>),
         "CW11" => wrap::encode_with(data, predict::<true, false, 21>),
         "CW10" => wrap::encode_with(data, predict::<true, false, 20>),
         "CR10" => super::encode_with(data, predict::<true, true, 20>),
+        "MN23" => super::encode_with(data, predict::<true, false, 23>),
         "CN10" => super::encode_with(data, predict::<true, false, 20>),
         "CL10" => super::encode_with(data, predict::<false, false, 20>),
         _ => unreachable!("internal cache method"),
@@ -17,9 +19,11 @@ pub(in super::super) fn decode(
     method: &str,
 ) -> Result<Vec<u8>, &'static str> {
     match method {
+        "MW23" => wrap::decode_with(payload, size, predict::<true, false, 23>),
         "CW11" => wrap::decode_with(payload, size, predict::<true, false, 21>),
         "CW10" => wrap::decode_with(payload, size, predict::<true, false, 20>),
         "CR10" => super::decode_with(payload, size, predict::<true, true, 20>),
+        "MN23" => super::decode_with(payload, size, predict::<true, false, 23>),
         "CN10" => super::decode_with(payload, size, predict::<true, false, 20>),
         "CL10" => super::decode_with(payload, size, predict::<false, false, 20>),
         _ => Err("invalid cache method"),
