@@ -9,6 +9,8 @@ struct Lane {
     outer: u64,
 }
 pub(super) struct Switch {
+    #[cfg(expert_envelope)]
+    tally: [[u64; 4097]; 3],
     lanes: Vec<Lane>,
     lengths: [[i32; 4]; 256],
 }
@@ -33,6 +35,8 @@ impl Switch {
         let mut row = [0; EXTENDED];
         row[0] = 65536;
         Self {
+            #[cfg(expert_envelope)]
+            tally: [[0; 4097]; 3],
             lanes: (0..32)
                 .map(|_| Lane {
                     general: row,
@@ -81,10 +85,41 @@ impl Switch {
         let pair = mix(lane.inner, general, plain);
         let p = mix(lane.outer, pair, specialized);
         let bit = raw.bit(&mut { p }, expected);
+        // RFC 0275. Only inspect the outcome after the real coder commits it.
+        #[cfg(expert_envelope)]
+        {
+            let mass = |v: u16| if bit { 4096 - v } else { v };
+            let observed = [
+                mass(p),
+                mass(pair).max(mass(specialized)),
+                mass(general).max(mass(plain)).max(mass(specialized)),
+            ];
+            for (row, v) in self.tally.iter_mut().zip(observed) {
+                row[v as usize] += 1;
+            }
+        }
         lane.inner = posterior(lane.inner, general, plain, bit);
         lane.outer = posterior(lane.outer, pair, specialized, bit);
         train(&mut lane.general, &x, general, bit);
         train(local, &x, specialized, bit);
         bit
+    }
+}
+
+// Report ideal costs for the actual predictor, the better outer branch,
+// and the best individual expert. Only the first predictor is causal.
+#[cfg(expert_envelope)]
+impl Drop for Switch {
+    fn drop(&mut self) {
+        for row in &self.tally {
+            assert_eq!(row[0], 0);
+            let bits: f64 = row
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(i, &n)| n as f64 * (12.0 - (i as f64).log2()))
+                .sum();
+            eprintln!("{} {:.7}", row.iter().sum::<u64>(), bits);
+        }
     }
 }

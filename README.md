@@ -40,6 +40,9 @@ directions, with higher peak memory.
 [NASSOC](research/experiments/2026-12-20-tiny.md) beat ZPAQ max6 on
 Calgary total size with less than 16 MiB peak RSS in both directions.
 
+The [full enwik9 replay](research/experiments/2026-12-21-regime.md) measures the limit of
+selecting among the three existing predictors in RMG1.
+
 - [Experiment reports](research/experiments/) document results, rejected approaches, and reproduction steps.
 - [Benchmark methodology](benchmarks/methodology/phase-1.md) and [raw measurements](benchmarks/reports/raw/) document how the evidence was collected.
 - [Project RFCs](docs/rfcs/) record design decisions. The [format specification](docs/standards/TAK-EXP-001.md) describes the experimental CLI stream.
