@@ -238,7 +238,36 @@ def process_pieces(runner, magic, src, dst, scratch, n, *, decode, workers):
                 proc.kill()
 
 
+def token_encode(runner, sorter, source, target, scratch, workers):
+    """RFC 0287. The dictionary precedes one ordinary RMG1 block."""
+    block, ordered, header = (scratch / name for name in ("block", "sorted", "header"))
+    subprocess.run([runner, "token-encode", source, block, header], check=True)
+    n = block.stat().st_size
+    with block.open("rb") as src:
+        crc = transfer(src, None, n)
+    with target.open("xb") as dst:
+        dst.write(header.read_bytes())
+        dst.write(base.HEADER.pack(b"RMG1", n))
+        encode_block(runner, sorter, block, ordered, scratch, dst, n, crc, b"RMG1", workers)
+
+
+def encode_block(runner, sorter, block, ordered, scratch, dst, n, crc, magic, workers):
+    primary = int(subprocess.check_output([sorter, "sort", block, ordered]))
+    block.unlink()
+    if not 1 <= primary <= n:
+        raise ValueError("invalid sort index")
+    dst.write(INFO.pack(primary, crc))
+    with ordered.open("rb") as data:
+        process_pieces(runner, magic, data, dst, scratch, n,
+                       decode=False, workers=workers)
+        if data.read(1):
+            raise ValueError("extra sorted bytes")
+    ordered.unlink()
+
+
 def wide_encode(runner, sorter, source, target, scratch, magic, workers=1):
+    if magic == b"DH01":
+        return token_encode(runner, sorter, source, target, scratch, workers)
     remain = source.stat().st_size
     if not 0 <= remain <= base.MAX_OUTPUT:
         raise ValueError("input too large")
@@ -249,17 +278,7 @@ def wide_encode(runner, sorter, source, target, scratch, magic, workers=1):
             n = min(remain, GLOBAL_BLOCK if magic in (b"RSJ4", b"RMA1", b"RMG1") else BLOCK)
             with block.open("xb") as tmp:
                 crc = transfer(src, tmp, n)
-            primary = int(subprocess.check_output([sorter, "sort", block, ordered]))
-            block.unlink()
-            if not 1 <= primary <= n:
-                raise ValueError("invalid sort index")
-            dst.write(INFO.pack(primary, crc))
-            with ordered.open("rb") as data:
-                process_pieces(runner, magic, data, dst, scratch, n,
-                               decode=False, workers=workers)
-                if data.read(1):
-                    raise ValueError("extra sorted bytes")
-            ordered.unlink()
+            encode_block(runner, sorter, block, ordered, scratch, dst, n, crc, magic, workers)
             remain -= n
         if src.read(1):
             raise ValueError("input grew")
@@ -267,29 +286,59 @@ def wide_encode(runner, sorter, source, target, scratch, magic, workers=1):
 
 def wide_decode(runner, sorter, source, target, scratch, limit, workers=1):
     block, ordered = scratch / "block", scratch / "sorted"
-    with source.open("rb") as src, target.open("xb") as dst:
+    with source.open("rb") as src:
         magic, remain = base.HEADER.unpack(base.read_exact(src, base.HEADER.size))
-        if magic not in METHODS or not remain <= limit <= base.MAX_OUTPUT:
-            raise ValueError("invalid method or limit")
-        while remain:
-            n = min(remain, GLOBAL_BLOCK if magic in (b"RSJ4", b"RMA1", b"RMG1") else BLOCK)
+        if magic == b"DH01":
+            offset, size = map(int, subprocess.check_output(
+                [runner, "token-header", source, str(limit)]).split())
+            src.seek(offset)
+            inner, count = base.HEADER.unpack(base.read_exact(src, base.HEADER.size))
+            if inner != b"RMG1" or not 1 <= count <= size <= limit:
+                raise ValueError("invalid token body")
             primary, crc = INFO.unpack(base.read_exact(src, INFO.size))
-            if not 1 <= primary <= n:
-                raise ValueError("invalid primary")
-            with ordered.open("xb") as data:
-                process_pieces(runner, magic, src, data, scratch, n,
-                               decode=True, workers=workers)
-            subprocess.run([sorter, "inverse", ordered, block, str(primary)], check=True)
-            ordered.unlink()
-            with block.open("rb") as tmp:
-                if transfer(tmp, None, n) != crc or tmp.read(1):
-                    raise ValueError("invalid restored block")
-                tmp.seek(0)
-                shutil.copyfileobj(tmp, dst)
+            decode_block(runner, sorter, src, block, ordered, scratch, inner,
+                         count, primary, crc, workers)
+            if src.read(1):
+                raise ValueError("trailing token data")
+            restored = scratch / "expanded"
+            subprocess.run([runner, "token-expand", source, block, restored, str(size)], check=True)
             block.unlink()
-            remain -= n
-        if src.read(1):
-            raise ValueError("trailing data")
+            with restored.open("rb") as data, target.open("xb") as dst:
+                shutil.copyfileobj(data, dst)
+            restored.unlink()
+            return
+        with target.open("xb") as dst:
+            decode_stream(runner, sorter, src, dst, scratch, limit, workers, magic, remain)
+
+
+def decode_stream(runner, sorter, src, dst, scratch, limit, workers, magic, remain):
+    block, ordered = scratch / "block", scratch / "sorted"
+    if magic not in METHODS or not remain <= limit <= base.MAX_OUTPUT:
+        raise ValueError("invalid method or limit")
+    while remain:
+        n = min(remain, GLOBAL_BLOCK if magic in (b"RSJ4", b"RMA1", b"RMG1") else BLOCK)
+        primary, crc = INFO.unpack(base.read_exact(src, INFO.size))
+        decode_block(runner, sorter, src, block, ordered, scratch, magic,
+                     n, primary, crc, workers)
+        with block.open("rb") as tmp:
+            shutil.copyfileobj(tmp, dst)
+        block.unlink()
+        remain -= n
+    if src.read(1):
+        raise ValueError("trailing data")
+
+
+def decode_block(runner, sorter, src, block, ordered, scratch, magic, n, primary, crc, workers):
+    if not 1 <= primary <= n:
+        raise ValueError("invalid primary")
+    with ordered.open("xb") as data:
+        process_pieces(runner, magic, src, data, scratch, n,
+                       decode=True, workers=workers)
+    subprocess.run([sorter, "inverse", ordered, block, str(primary)], check=True)
+    ordered.unlink()
+    with block.open("rb") as tmp:
+        if transfer(tmp, None, n) != crc or tmp.read(1):
+            raise ValueError("invalid restored block")
 
 
 def main():
@@ -300,14 +349,14 @@ def main():
         scratch = Path(directory)
         if mode == "encode":
             magic = select(source, arg.encode("ascii"))
-            if magic in METHODS:
+            if magic in METHODS or magic == b"DH01":
                 wide_encode(runner, sorter, source, target, scratch, magic, workers)
             else:
                 base.encode(base.load(shared), runner, source, target, scratch, magic)
         elif mode == "decode":
             with source.open("rb") as stream:
                 magic = base.read_exact(stream, 4)
-            if magic in METHODS:
+            if magic in METHODS or magic == b"DH01":
                 wide_decode(runner, sorter, source, target, scratch, int(arg), workers)
             else:
                 base.decode(base.load(shared), runner, source, target, scratch, int(arg))

@@ -1768,9 +1768,13 @@ mod rank_probe;
 
 mod small_frame;
 mod small_sort;
+mod token_sort;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|op| op.starts_with("token-")) {
+        return token_sort::run(&args);
+    }
     #[cfg(disagreement_probe)]
     if let [mode, input] = args.as_slice() {
         if let Some(method) = mode.strip_prefix("score-rank-") {

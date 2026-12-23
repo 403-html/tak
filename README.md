@@ -27,8 +27,10 @@ cargo run --release -p tak-cli -- decompress input.takc -o restored.txt
 
 [AUTO11](research/experiments/2026-12-17-lags.md) is the smallest
 measured TAK profile on Calgary and standard Canterbury. It reduces
-file sizes at the cost of slower coding. Its large-file path keeps
-the [existing enwik9 result under 1 GB](research/experiments/2026-12-16-bounded-pipeline.md).
+file sizes at the cost of slower coding.
+[DH01](research/experiments/2026-12-21-collation.md) saved 203,517 bytes
+on full enwik9 by replacing frequent tokens before sorting. The
+staged trial restored every byte under a 1 GB codec budget.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.

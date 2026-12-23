@@ -25,6 +25,40 @@ class WideRuns(unittest.TestCase):
     def decode(self, limit):
         wide.wide_decode(*self.tools, self.art, self.out, self.root, limit)
 
+    def test_dictionary_bounds_and_integrity(self):
+        data = (b"ab " * 256 + b"Z" * 49 + b"?" + b"xy " * 256 + b"ab")
+        self.src.write_bytes(data)
+        wide.wide_encode(*self.tools, self.src, self.art, self.root, b"DH01")
+        original = self.art.read_bytes()
+        self.assertEqual(original[:4], b"DH01")
+        self.assertEqual(original[16], 2)
+        self.decode(len(data))
+        self.assertEqual(self.out.read_bytes(), data)
+        self.out.unlink()
+        for bad, limit in [
+            (original, len(data) - 1),
+            (original[:20], len(data)),
+            (original + b"x", len(data)),
+            (original[:21] + original[17:18] + original[22:], len(data)),
+            (original[:18] + b"\x31" + original[19:], len(data)),
+            (original[:19] + b"!" + original[20:], len(data)),
+            (original[:12] + bytes([original[12] ^ 1]) + original[13:], len(data)),
+            (original[:25] + b"DH01" + original[29:], len(data)),
+        ]:
+            with self.subTest(limit=limit), tempfile.TemporaryDirectory() as tmp:
+                self.art.write_bytes(bad)
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    wide.wide_decode(*self.tools, self.art, self.out, Path(tmp), limit)
+                self.assertFalse(self.out.exists())
+
+    def test_dictionary_fallback(self):
+        data = bytes(range(256)) + b"ab " * 256
+        self.src.write_bytes(data)
+        wide.wide_encode(*self.tools, self.src, self.art, self.root, b"DH01")
+        self.assertEqual(self.art.read_bytes()[:4], b"RMG1")
+        self.decode(len(data))
+        self.assertEqual(self.out.read_bytes(), data)
+
     @patch.object(wide, "GLOBAL_BLOCK", 317)
     @patch.object(wide, "BLOCK", 317)
     @patch.object(wide, "PIECE", 80)
