@@ -17,7 +17,7 @@
 </div></nav>
 <div class="wrap hero">
 <canvas aria-hidden="true"></canvas>
-<div class="eyebrow"><i></i> Research snapshot &nbsp; / &nbsp; 17 Dec 2026</div>
+<div class="eyebrow"><i></i> Research snapshot &nbsp; / &nbsp; 21 Dec 2026</div>
 <h1>Compression benchmarks</h1>
 <p>How TAK Pack compares with other lossless compressors.</p>
 <label class="colors">Chart colors <select id="palette"><option value="standard">Standard (teal)</option><option value="contrast">Colorblind-friendly (blue)</option></select></label>
@@ -71,9 +71,9 @@
 </section>
 <section class="panel" id="method">
 <h2>Methodology</h2>
-<p>TAK AUTO11 is a size-first research encoder. It saves 4,060 bytes on Calgary over AUTO10. The full enwik9 method is unchanged. The public CLI uses a different format. Both outputs restored every byte exactly. File sizes include headers and required metadata. Executables are excluded.</p>
+<p>TAK AUTO11 is a size-first research encoder. It saves 4,060 bytes on Calgary over AUTO10. DH01 saves 203,517 bytes on enwik9 over RMG1 with an embedded token dictionary. The public CLI uses a different format. Both outputs restored every byte exactly. File sizes include headers and required metadata. Executables are excluded.</p>
 <p>enwik9 is one 1,000,000,000-byte file. Calgary totals 18 independently encoded files. Speeds use original bytes per second. Peak RAM is the higher of the encode and decode process peaks. It excludes temporary storage.</p>
-<p>Hosts and limits vary. TAK times include selection and exclude external byte comparison. Calgary uses medians of five measured rounds after warm-up. The enwik9 figures come from one earlier run of the same large-file method with two workers and a shared 1 GB budget. The xz references include verification. Compare speeds with care.</p>
+<p>Hosts and limits vary. TAK times include selection and exclude external byte comparison. Calgary uses medians of five measured rounds after warm-up. DH01 rates use summed stage times from one screening run with two entropy workers and a shared 1 GB budget. They exclude separate inner checksum scans and pauses between stages. RAM shows the largest individual child peak. The xz references include verification. Compare speeds with care.</p>
 <p>ZPAQ max6 is the last local comparator. <a href="https://github.com/403-html/tak/blob/main/benchmarks/reports/2026-12-03-general-purpose-checkpoints.md#published-specialist-references">Published specialist results</a> are listed separately.</p>
 <div id="links"></div>
 </section>
