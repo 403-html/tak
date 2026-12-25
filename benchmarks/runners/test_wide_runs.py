@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 import tempfile
 import unittest
+import zlib
 from unittest.mock import patch
 
 import wide_runs as wide
@@ -50,6 +51,18 @@ class WideRuns(unittest.TestCase):
                 with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                     wide.wide_decode(*self.tools, self.art, self.out, Path(tmp), limit)
                 self.assertFalse(self.out.exists())
+
+    def test_dictionary_batch_edges(self):
+        # ab and bC collide in the RFC 0289 lookup. A token crosses
+        # the 64 KiB input boundary and a spelling crosses the output batch.
+        data = b"!" * 65535 + b"ab bC " * 256 + b"ab" + b"x" * 65536
+        self.src.write_bytes(data)
+        wide.wide_encode(*self.tools, self.src, self.art, self.root, b"DH01")
+        header = self.art.read_bytes()[:25]
+        self.assertEqual(header[12:16], zlib.crc32(data).to_bytes(4, "little"))
+        self.assertEqual(header[16:], b"\x02\x00\x02ab\x01\x02bC")
+        self.decode(len(data))
+        self.assertEqual(self.out.read_bytes(), data)
 
     def test_dictionary_fallback(self):
         data = bytes(range(256)) + b"ab " * 256
