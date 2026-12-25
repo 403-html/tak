@@ -6,23 +6,46 @@ use std::io::{BufReader, BufWriter, Read, Write};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const LIMIT: u64 = 1_000_000_000;
 
-struct Crc(u32, [u32; 256]);
+// Each additional table advances a byte's contribution by eight zero bits.
+struct Crc(u32, [[u32; 256]; 8]);
 impl Crc {
     fn new() -> Self {
-        Self(
-            !0,
-            std::array::from_fn(|i| {
-                let mut x = i as u32;
+        let mut table = [[0u32; 256]; 8];
+        for i in 0..256 {
+            let mut x = i as u32;
+            for row in &mut table {
                 for _ in 0..8 {
                     x = (x >> 1) ^ if x & 1 != 0 { 0xedb88320 } else { 0 };
                 }
-                x
-            }),
-        )
+                row[i] = x;
+            }
+        }
+        Self(!0, table)
     }
-    fn update(&mut self, b: u8) {
-        self.0 = self.1[((self.0 as u8) ^ b) as usize] ^ (self.0 >> 8);
+    fn update(&mut self, data: &[u8]) {
+        let mut chunks = data.chunks_exact(8);
+        let t = &self.1;
+        for c in &mut chunks {
+            let x = self.0 ^ u32::from_le_bytes(c[..4].try_into().unwrap());
+            self.0 = t[7][x as u8 as usize]
+                ^ t[6][(x >> 8) as u8 as usize]
+                ^ t[5][(x >> 16) as u8 as usize]
+                ^ t[4][(x >> 24) as usize]
+                ^ t[3][c[4] as usize]
+                ^ t[2][c[5] as usize]
+                ^ t[1][c[6] as usize]
+                ^ t[0][c[7] as usize];
+        }
+        for &b in chunks.remainder() {
+            self.0 = t[0][((self.0 as u8) ^ b) as usize] ^ (self.0 >> 8);
+        }
     }
+}
+
+// Only 255 words are possible. Collisions always use full byte comparison.
+type Words<'a> = Vec<Vec<(&'a [u8], u8)>>;
+fn bucket(w: &[u8]) -> usize {
+    (w.len() * 257 + w[0] as usize * 31 + w[1] as usize) & 4095
 }
 
 fn encode(src: &str, dst: &str, head: &str) -> Result<()> {
@@ -43,8 +66,8 @@ fn encode(src: &str, dst: &str, head: &str) -> Result<()> {
         sample.extend_from_slice(&buf[..k.min(2_000_000 - sample.len())]);
         for &b in &buf[..k] {
             occupied[b as usize] = true;
-            crc.update(b);
         }
+        crc.update(&buf[..k]);
     }
     let mut counts = HashMap::<&[u8], usize>::new();
     for w in sample.split(|c| !c.is_ascii_alphanumeric()) {
@@ -59,18 +82,18 @@ fn encode(src: &str, dst: &str, head: &str) -> Result<()> {
     candidates
         .sort_unstable_by_key(|&(w, k)| (std::cmp::Reverse((w.len() - 1) * k - w.len() - 2), w));
     let unused = (0..=255u8).filter(|&b| !occupied[b as usize]);
-    let mut dict = HashMap::new();
+    let mut dict: Words = vec![vec![]; 4096];
     let mut header = Vec::from(*b"DH01");
     header.extend(n.to_le_bytes());
     header.extend((!crc.0).to_le_bytes());
     header.push(0);
     for ((w, _), b) in candidates.into_iter().zip(unused).take(255) {
-        dict.insert(w, b);
+        dict[bucket(w)].push((w, b));
         header[16] += 1;
         header.extend([b, w.len() as u8]);
         header.extend(w);
     }
-    if dict.is_empty() {
+    if header[16] == 0 {
         header.clear();
     }
     File::create_new(head)?.write_all(&header)?;
@@ -79,27 +102,36 @@ fn encode(src: &str, dst: &str, head: &str) -> Result<()> {
     let mut len = 0;
     let mut check = Crc::new();
     let mut size = 0;
-    for b in BufReader::new(File::open(src)?).bytes() {
-        let b = b?;
-        size += 1;
-        if size > n || !occupied[b as usize] {
-            return Err("input changed".into());
+    let mut input = File::open(src)?;
+    loop {
+        let k = input.read(&mut buf)?;
+        if k == 0 {
+            break;
         }
-        check.update(b);
-        if b.is_ascii_alphanumeric() {
-            if len < 48 {
-                token[len] = b;
-            } else {
-                if len == 48 {
-                    out.write_all(&token)?;
+        size += k as u64;
+        if size > n {
+            return Err("input grew".into());
+        }
+        check.update(&buf[..k]);
+        for &b in &buf[..k] {
+            if !occupied[b as usize] {
+                return Err("input changed".into());
+            }
+            if b.is_ascii_alphanumeric() {
+                if len < 48 {
+                    token[len] = b;
+                } else {
+                    if len == 48 {
+                        out.write_all(&token)?;
+                    }
+                    out.write_all(&[b])?;
                 }
+                len += 1;
+            } else {
+                emit(&mut out, &dict, &token, len)?;
+                len = 0;
                 out.write_all(&[b])?;
             }
-            len += 1;
-        } else {
-            emit(&mut out, &dict, &token, len)?;
-            len = 0;
-            out.write_all(&[b])?;
         }
     }
     emit(&mut out, &dict, &token, len)?;
@@ -109,19 +141,17 @@ fn encode(src: &str, dst: &str, head: &str) -> Result<()> {
     out.flush()?;
     Ok(())
 }
-fn emit(
-    out: &mut impl Write,
-    dict: &HashMap<&[u8], u8>,
-    token: &[u8],
-    len: usize,
-) -> std::io::Result<()> {
+fn emit(out: &mut impl Write, dict: &Words<'_>, token: &[u8], len: usize) -> std::io::Result<()> {
     if len <= 48 {
         let word = &token[..len];
-        if let Some(b) = dict.get(word) {
-            out.write_all(&[*b])?;
-        } else {
-            out.write_all(word)?;
+        if len >= 2 {
+            for &(key, code) in &dict[bucket(word)] {
+                if key == word {
+                    return out.write_all(&[code]);
+                }
+            }
         }
+        out.write_all(word)?;
     }
     Ok(())
 }
@@ -172,24 +202,46 @@ fn dictionary(path: &str, limit: u64) -> Result<Dictionary> {
     })
 }
 
+fn flush_batch(
+    batch: &mut Vec<u8>,
+    remain: &mut u64,
+    crc: &mut Crc,
+    out: &mut impl Write,
+) -> Result<()> {
+    *remain = remain
+        .checked_sub(batch.len() as u64)
+        .ok_or("excess token output")?;
+    crc.update(batch);
+    out.write_all(batch)?;
+    batch.clear();
+    Ok(())
+}
+
 fn expand(head: &str, src: &str, dst: &str, limit: u64) -> Result<()> {
     let d = dictionary(head, limit)?;
     let mut out = BufWriter::new(File::create_new(dst)?);
     let mut crc = Crc::new();
     let mut remain = d.n;
-    for byte in BufReader::new(File::open(src)?).bytes() {
-        let c = byte?;
-        let bytes = d.words[c as usize]
-            .as_deref()
-            .unwrap_or(std::slice::from_ref(&c));
-        remain = remain
-            .checked_sub(bytes.len() as u64)
-            .ok_or("excess token output")?;
-        for &b in bytes {
-            crc.update(b);
+    let mut input = File::open(src)?;
+    let mut buf = [0; 65536];
+    let mut batch = Vec::with_capacity(buf.len() + 48);
+    loop {
+        let k = input.read(&mut buf)?;
+        if k == 0 {
+            break;
         }
-        out.write_all(bytes)?;
+        for &c in &buf[..k] {
+            if let Some(word) = &d.words[c as usize] {
+                batch.extend_from_slice(word);
+            } else {
+                batch.push(c);
+            }
+            if batch.len() >= buf.len() {
+                flush_batch(&mut batch, &mut remain, &mut crc, &mut out)?;
+            }
+        }
     }
+    flush_batch(&mut batch, &mut remain, &mut crc, &mut out)?;
     if remain != 0 || !crc.0 != d.checksum {
         return Err("token size or checksum mismatch".into());
     }

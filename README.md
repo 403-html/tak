@@ -31,6 +31,9 @@ file sizes at the cost of slower coding.
 [DH01](research/experiments/2026-12-21-collation.md) saved 203,517 bytes
 on full enwik9 by replacing frequent tokens before sorting. The
 staged trial restored every byte under a 1 GB codec budget.
+[Batch processing](research/experiments/2026-12-25-token-speed.md)
+halved the time spent substituting and expanding tokens on enwik9.
+Sorting and entropy coding remain the main costs.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
