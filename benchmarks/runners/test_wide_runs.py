@@ -1,6 +1,7 @@
 """Small multi-piece tests with the actual standalone Rust executables."""
 
 import os
+import random
 import subprocess
 from pathlib import Path
 import tempfile
@@ -52,6 +53,8 @@ class WideRuns(unittest.TestCase):
                     wide.wide_decode(*self.tools, self.art, self.out, Path(tmp), limit)
                 self.assertFalse(self.out.exists())
 
+    @patch.dict(os.environ, TAK_WIDE_SPLIT="1")
+    @patch.object(wide, "SPLIT_THRESHOLD", 0)
     def test_dictionary_batch_edges(self):
         # ab and bC collide in the RFC 0289 lookup. A token crosses
         # the 64 KiB input boundary and a spelling crosses the output batch.
@@ -63,6 +66,34 @@ class WideRuns(unittest.TestCase):
         self.assertEqual(header[16:], b"\x02\x00\x02ab\x01\x02bC")
         self.decode(len(data))
         self.assertEqual(self.out.read_bytes(), data)
+
+    def test_split_inverse(self):
+        # More cuts than lanes, unequal fragment lengths and a partial chunk.
+        data = random.Random(291).randbytes(17 * 65536 + 9)
+        self.src.write_bytes(data)
+        sorter = self.tools[1]
+        primary = subprocess.check_output(
+            [sorter, "sort", self.src, self.art], text=True).strip()
+        scratch = self.root / "fragments"
+        subprocess.run([sorter, "inverse-split", self.art, self.out, primary, scratch],
+                       check=True)
+        self.assertEqual(self.out.read_bytes(), data)
+        self.assertFalse(scratch.exists())
+
+    def test_split_inverse_cycles(self):
+        # On an all-zero column, the primary row must be the last row.
+        # An earlier primary leaves disconnected rows, including a cut.
+        scratch = self.root / "fragments"
+        for n in (65536, 65537, 131072):
+            self.src.write_bytes(bytes(n))
+            for primary in (n, 65535, n - 1):
+                proc = subprocess.run([self.tools[1], "inverse-split", self.src,
+                                       self.out, str(primary), scratch])
+                self.assertEqual(proc.returncode == 0, primary == n)
+                if primary == n:
+                    self.assertEqual(self.out.read_bytes(), bytes(n))
+                self.assertFalse(scratch.exists())
+                self.out.unlink()
 
     def test_dictionary_fallback(self):
         data = bytes(range(256)) + b"ab " * 256
