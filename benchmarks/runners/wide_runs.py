@@ -16,6 +16,7 @@ import block_runs as base
 
 BLOCK = 500_000_000
 GLOBAL_BLOCK = 1_000_000_000
+SPLIT_THRESHOLD = 500_000_000
 PIECE = 125_000_000
 INFO = struct.Struct("<II")
 SIZE = struct.Struct("<I")
@@ -334,7 +335,12 @@ def decode_block(runner, sorter, src, block, ordered, scratch, magic, n, primary
     with ordered.open("xb") as data:
         process_pieces(runner, magic, src, data, scratch, n,
                        decode=True, workers=workers)
-    subprocess.run([sorter, "inverse", ordered, block, str(primary)], check=True)
+    # RFC 0292 costs an extra block of temporary storage. Opt in explicitly.
+    if n > SPLIT_THRESHOLD and os.environ.get("TAK_WIDE_SPLIT") == "1":
+        subprocess.run([sorter, "inverse-split", ordered, block, str(primary),
+                        scratch / "fragments"], check=True)
+    else:
+        subprocess.run([sorter, "inverse", ordered, block, str(primary)], check=True)
     ordered.unlink()
     with block.open("rb") as tmp:
         if transfer(tmp, None, n) != crc or tmp.read(1):

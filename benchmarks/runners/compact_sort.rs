@@ -164,7 +164,7 @@ fn inverse(
         return Err("invalid inverse extent".into());
     }
     if n > 500_000_000 {
-        return global_rank::inverse(input, out, n, primary);
+        return global_rank::inverse(input, out, n, primary, None);
     }
     let mut high = Level::default();
     high.pages.reserve_exact(n.div_ceil(WIDTH));
@@ -257,6 +257,27 @@ fn main() -> Result<()> {
             let mut data = vec![0; n];
             input.take(n as u64).read_exact(&mut data)?;
             println!("{}", sort(&data, BufWriter::new(output))?);
+        }
+        ("inverse-split", [p, tmp]) => {
+            let primary = p.parse()?;
+            if !(1..=n).contains(&primary) {
+                return Err("invalid transform index".into());
+            }
+            let mut scratch = File::options()
+                .create_new(true)
+                .write(true)
+                .read(true)
+                .open(tmp)?;
+            let result = global_rank::inverse(
+                BufReader::new(input),
+                output,
+                n,
+                primary,
+                Some(&mut scratch),
+            );
+            drop(scratch);
+            std::fs::remove_file(tmp)?;
+            result?;
         }
         ("inverse", [p]) => inverse(BufReader::new(input), output, n, p.parse()?)?,
         _ => return Err("invalid transform mode".into()),

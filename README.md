@@ -33,7 +33,9 @@ on full enwik9 by replacing frequent tokens before sorting. The
 staged trial restored every byte under a 1 GB codec budget.
 [Batch processing](research/experiments/2026-12-25-token-speed.md)
 halved the time spent substituting and expanding tokens on enwik9.
-Sorting and entropy coding remain the main costs.
+An optional [interleaved inverse sort](research/experiments/2026-12-27-inverse.md)
+cut that stage from 391 to 189 seconds in one full enwik9 comparison.
+It uses extra temporary disk space.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.

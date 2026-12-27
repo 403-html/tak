@@ -86,6 +86,7 @@ fn indexed<const W: usize>(
     tree: Tree,
     mut freq: [usize; 256],
     mut buf: Vec<u8>,
+    scratch: Option<&mut std::fs::File>,
 ) -> Result<()> {
     let mut base = [0; 256];
     let mut total = 1;
@@ -120,6 +121,12 @@ fn indexed<const W: usize>(
         }
         remaining -= size;
     }
+    drop(input);
+    if let Some(file) = scratch {
+        if tree.bytes::<W>() <= super::WORK - 8_000_000 {
+            return interleave(out, file, n, primary, &levels, &tree, &base);
+        }
+    }
     restore(out, n, primary, buf, |mut i| {
         let mut id = 256 + NODES - 1;
         while id >= 256 {
@@ -143,6 +150,7 @@ pub(super) fn inverse(
     out: impl Seek + Write,
     n: usize,
     primary: usize,
+    scratch: Option<&mut std::fs::File>,
 ) -> Result<()> {
     let mut freq = [0usize; 256];
     let mut buf = vec![0; 1 << 20];
@@ -158,12 +166,120 @@ pub(super) fn inverse(
     input.rewind()?;
     let tree = Tree::new(&freq);
     if tree.bytes::<6>() <= super::WORK {
-        indexed::<6>(input, out, n, primary, tree, freq, buf)
+        indexed::<6>(input, out, n, primary, tree, freq, buf, scratch)
     } else if tree.bytes::<40>() <= super::WORK {
-        indexed::<40>(input, out, n, primary, tree, freq, buf)
+        indexed::<40>(input, out, n, primary, tree, freq, buf, scratch)
     } else {
         Err("inverse index exceeds process budget".into())
     }
+}
+
+const STRIDE: usize = 65536;
+const LANES: usize = 16;
+const CHUNK: usize = 32768;
+
+#[derive(Default)]
+struct Fragment {
+    next: Option<usize>,
+    blocks: Vec<(usize, usize)>,
+}
+
+// The LF path visits each sampled row once. Process the fragments in
+// arbitrary order, then use their terminal rows to recover stream order.
+fn interleave<const W: usize>(
+    mut out: impl Seek + Write,
+    scratch: &mut (impl Read + Write + Seek),
+    n: usize,
+    primary: usize,
+    levels: &[Vec<Page<W>>; NODES],
+    tree: &Tree,
+    base: &[usize; 256],
+) -> Result<()> {
+    use std::io::SeekFrom;
+    let mut parts: Vec<_> = (0..=n / STRIDE).map(|_| Fragment::default()).collect();
+    let mut starts = (0..parts.len()).filter(|&j| j * STRIDE != primary);
+    let mut active = LANES;
+    let mut node = [256 + NODES - 1; LANES];
+    let mut index = [0; LANES];
+    let mut current = [0; LANES];
+    let mut buffers: [Vec<u8>; LANES] = std::array::from_fn(|_| Vec::with_capacity(CHUNK));
+    let mut written = 0;
+    let mut remaining = n;
+    for lane in 0..LANES {
+        if let Some(j) = starts.next() {
+            current[lane] = j;
+            let row = j * STRIDE;
+            index[lane] = row - usize::from(row > primary);
+        } else {
+            active = lane;
+            break;
+        }
+    }
+    while active != 0 {
+        // Issue independent page lookups before consuming the next level.
+        for lane in 0..active {
+            let id = node[lane] - 256;
+            let i = index[lane];
+            let (digit, rank) = levels[id][i / (32 * W)].lookup(i % (32 * W));
+            node[lane] = tree.children[id][digit];
+            index[lane] = rank;
+        }
+        for lane in (0..active).rev() {
+            let c = node[lane];
+            if c >= 256 {
+                continue;
+            }
+            remaining = remaining.checked_sub(1).ok_or("excess inverse path")?;
+            let mut row = base[c] + index[lane];
+            let cut = row == primary || row % STRIDE == 0;
+            let bytes = &mut buffers[lane];
+            bytes.push(c as u8);
+            if cut || bytes.len() == CHUNK {
+                bytes.reverse();
+                scratch.write_all(bytes)?;
+                parts[current[lane]].blocks.push((written, bytes.len()));
+                written += bytes.len();
+                bytes.clear();
+            }
+            if cut {
+                parts[current[lane]].next = Some(row);
+                if let Some(j) = starts.next() {
+                    current[lane] = j;
+                    row = j * STRIDE;
+                } else {
+                    active -= 1;
+                    node.swap(lane, active);
+                    index.swap(lane, active);
+                    current.swap(lane, active);
+                    buffers.swap(lane, active);
+                    continue;
+                }
+            }
+            node[lane] = 256 + NODES - 1;
+            index[lane] = row - usize::from(row > primary);
+        }
+    }
+    if remaining != 0 {
+        return Err("incomplete inverse path".into());
+    }
+    let mut row = 0;
+    let mut end = n;
+    let mut buf = vec![0; CHUNK];
+    while row != primary {
+        let part = &mut parts[row / STRIDE];
+        row = part.next.take().ok_or("repeated inverse cut")?;
+        for &(offset, len) in &part.blocks {
+            end = end.checked_sub(len).ok_or("invalid fragment extent")?;
+            scratch.seek(SeekFrom::Start(offset as u64))?;
+            scratch.read_exact(&mut buf[..len])?;
+            out.seek(SeekFrom::Start(end as u64))?;
+            out.write_all(&buf[..len])?;
+        }
+    }
+    if end != 0 {
+        return Err("disconnected inverse path".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -193,6 +309,7 @@ mod tests {
             Tree::new(&freq),
             freq,
             vec![0; 997],
+            None,
         )
         .unwrap();
         assert_eq!(out.into_inner(), data);
@@ -212,9 +329,16 @@ mod tests {
             check::<6>(&data, &sorted, primary);
             check::<40>(&data, &sorted, primary);
             let mut restored = Cursor::new(Vec::new());
-            inverse(Cursor::new(&sorted), &mut restored, data.len(), primary).unwrap();
+            inverse(
+                Cursor::new(&sorted),
+                &mut restored,
+                data.len(),
+                primary,
+                None,
+            )
+            .unwrap();
             assert_eq!(restored.into_inner(), data);
         }
-        assert!(inverse(Cursor::new([0, 0]), Cursor::new(Vec::new()), 2, 1).is_err());
+        assert!(inverse(Cursor::new([0, 0]), Cursor::new(Vec::new()), 2, 1, None).is_err());
     }
 }
