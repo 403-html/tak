@@ -1,0 +1,36 @@
+--- a/benchmarks/runners/run_mix.rs
++++ b/benchmarks/runners/run_mix.rs
+@@ -199,5 +199,5 @@
+         let bit = if let Some(m) = &mut self.mass {
+             m.predict(
+-                raw, expected, self.site, self.split, x, &self.log, &self.inv,
++                raw, expected, self.site, self.split, p, x, &self.log, &self.inv,
+             )
+         } else {
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -139,4 +139,5 @@
+         site: [usize; 5],
+         split: [usize; 3],
++        raw_p: u16,
+         base: [i32; 20],
+         log: &[i32],
+@@ -179,6 +180,17 @@
+         let left = if rank { self.left(mid) } else { [0; 20] };
+         if rank {
++            let h = if cfg!(local) { 3 } else { 7 };
++            let prior = if cfg!(incoming) {
++                u64::from(raw_p)
++            } else {
++                (4096 * u64::from(left[h]) + 2048) / (u64::from(self.remaining[h]) + 1)
++            };
+             for i in 0..20 {
+-                let odds = (4096 * u64::from(left[i]) + 2048) / (u64::from(self.remaining[i]) + 1);
++                let (l, r) = (u64::from(left[i]), u64::from(self.remaining[i]));
++                let odds = if cfg!(weak) {
++                    (32768 * l + 2048) / (8 * r + 1)
++                } else {
++                    (4096 * l + prior) / (r + 1)
++                };
+                 x[i + 20] = log[odds as usize] / 2;
+             }
