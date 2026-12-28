@@ -6,8 +6,14 @@ use switch::Switch;
 const WINDOWS: [usize; 8] = [4, 16, 64, 256, 1024, 4096, 16384, 65536];
 const MASK: usize = 65535;
 const WIDTH: usize = 52;
-const fn context_base(context: usize) -> usize {
-    context * 256
+// RFC 0297. Four histories have byte keys, four add a four-bit suffix.
+const ROWS: usize = 4 * 256 + 4 * 4096;
+const fn context_base(history: usize) -> usize {
+    if history < 4 {
+        history * 256
+    } else {
+        1024 + (history - 4) * 4096
+    }
 }
 
 pub(super) struct RankMass {
@@ -21,8 +27,8 @@ pub(super) struct RankMass {
     pairs: Vec<[u32; 4]>,
     pair_total: [[u32; 4]; 256],
     contexts: [usize; 8],
-    conditional: Vec<[u32; 8]>,
-    totals: Vec<[u32; 8]>,
+    conditional: Vec<u32>,
+    totals: Vec<u32>,
     lo: usize,
     hi: usize,
     remaining: [u32; 20],
@@ -42,9 +48,9 @@ impl RankMass {
             freq: [[0; 8]; 256],
             pairs: vec![[0; 4]; 65536],
             pair_total: [[0; 4]; 256],
-            contexts: [0; 8],
-            conditional: vec![[0; 8]; 4096 * 256],
-            totals: vec![[0; 8]; 4096],
+            contexts: std::array::from_fn(context_base),
+            conditional: vec![0; ROWS * 256],
+            totals: vec![0; ROWS],
             lo: 1,
             hi: 256,
             remaining: [0; 20],
@@ -67,12 +73,12 @@ impl RankMass {
             }
         }
         // The first observation trains the all-zero initial contexts.
-        for (i, &key) in self.contexts.iter().enumerate() {
-            self.conditional[key + s][i] += 1;
-            self.totals[key / 256][i] += 1;
+        for &key in &self.contexts {
+            self.conditional[256 * key + s] += 1;
+            self.totals[key] += 1;
         }
         let g = rank.max(1).ilog2().min(3) as usize * 4 + len.ilog2().min(3) as usize;
-        self.contexts = [
+        let keys = [
             f,
             self.order[1] as usize,
             self.order[2] as usize,
@@ -81,8 +87,8 @@ impl RankMass {
             f * 16 + g,
             s * 16 + (f >> 4),
             s * 16 + (f & 15),
-        ]
-        .map(context_base);
+        ];
+        self.contexts = std::array::from_fn(|i| context_base(i) + keys[i]);
         if let Some(model) = &mut self.switch {
             model.observe(s, len);
         }
@@ -106,7 +112,7 @@ impl RankMass {
         for (i, n) in WINDOWS.into_iter().enumerate() {
             self.remaining[i] = n.min(self.runs) as u32 - self.freq[s][i];
             let key = self.contexts[i];
-            self.remaining[12 + i] = self.totals[key / 256][i] - self.conditional[key + s][i];
+            self.remaining[12 + i] = self.totals[key] - self.conditional[256 * key + s];
         }
     }
 
@@ -117,7 +123,7 @@ impl RankMass {
             let s = symbol as usize;
             for i in 0..8 {
                 result[i] += self.freq[s][i];
-                result[12 + i] += self.conditional[self.contexts[i] + s][i];
+                result[12 + i] += self.conditional[256 * self.contexts[i] + s];
             }
             for i in 0..4 {
                 result[8 + i] += self.pairs[256 * f + s][i];
@@ -204,6 +210,30 @@ impl RankMass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn disjoint_context_rows_include_first_and_last_keys() {
+        let mut m = RankMass::new(true);
+        let mut end = 0;
+        for i in 0..8 {
+            assert_eq!(m.contexts[i], end);
+            end += if i < 4 { 256 } else { 4096 };
+        }
+        assert_eq!(end, m.totals.len());
+        assert_eq!(256 * end, m.conditional.len());
+
+        // The first observation trains eight distinct zero-key rows.
+        m.observe(255, 255, 8);
+        for i in 0..8 {
+            let row = context_base(i);
+            assert_eq!(m.totals[row], 1);
+            assert_eq!(m.conditional[256 * row + 255], 1);
+        }
+        assert_eq!(m.contexts[4], context_base(5) - 1);
+        m.observe(1, 0, 1);
+        assert_eq!(m.totals[context_base(5) - 1], 1);
+        assert_eq!(m.totals[context_base(5)], 1);
+    }
+
     #[test]
     fn interval_totals_survive_ring_wrap() {
         let mut m = RankMass::new(false);
