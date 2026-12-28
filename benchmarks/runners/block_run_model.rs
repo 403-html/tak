@@ -1825,6 +1825,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => {}
     }
+    if let [op, src, offset, length, size] = args.as_slice() {
+        if op == "decode-rmg-slice" {
+            use std::io::{Read, Seek, SeekFrom};
+            let size: usize = size.parse()?;
+            let length: usize = length.parse()?;
+            let offset: u64 = offset.parse()?;
+            if !(1..=125_000_000).contains(&size) || !(1..=2 * size + 8).contains(&length) {
+                return Err("invalid piece size".into());
+            }
+            let mut f = File::open(src)?;
+            if offset.checked_add(length as u64).ok_or("offset overflow")? > f.metadata()?.len() {
+                return Err("truncated piece".into());
+            }
+            f.seek(SeekFrom::Start(offset))?;
+            let mut input = vec![0; length];
+            f.read_exact(&mut input)?;
+            let result = decode(&input, size, Profile::RankSwitch)?;
+            if result.len() != size {
+                return Err("invalid piece output".into());
+            }
+            let mut out = std::io::stdout().lock();
+            out.write_all(&result)?;
+            out.flush()?;
+            return Ok(());
+        }
+    }
     let limit = match args.as_slice() {
         [mode, _, _, _, profile] if mode == "decode" => {
             Profile::parse(profile)?.max_block().max(MAX_BLOCK)

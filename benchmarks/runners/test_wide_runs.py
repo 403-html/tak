@@ -67,6 +67,71 @@ class WideRuns(unittest.TestCase):
         self.decode(len(data))
         self.assertEqual(self.out.read_bytes(), data)
 
+    @patch.dict(os.environ, TAK_WIDE_SPLIT="1")
+    @patch.object(wide, "SPLIT_THRESHOLD", 0)
+    def test_recycled_integrity_and_output_ownership(self):
+        data = b"token " * 12000
+        self.src.write_bytes(data)
+        wide.wide_encode(*self.tools, self.src, self.art, self.root, b"DH01")
+        original = self.art.read_bytes()
+        self.assertEqual(original[16], 1)
+        # Header 17 + one seven-byte entry, then 16 bytes to inner CRC.
+        for offset in (12, 40):
+            bad = bytearray(original)
+            bad[offset] ^= 1
+            self.art.write_bytes(bad)
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    wide.wide_decode(*self.tools, self.art, self.out, Path(tmp), len(data))
+            self.assertFalse(self.out.exists())
+            self.assertEqual(self.art.read_bytes(), bad)
+        self.art.write_bytes(original)
+        self.out.write_bytes(b"keep")
+        with self.assertRaises(FileExistsError):
+            self.decode(len(data))
+        self.assertEqual(self.out.read_bytes(), b"keep")
+
+    @patch.dict(os.environ, TAK_WIDE_SPLIT="1")
+    @patch.object(wide, "SPLIT_THRESHOLD", 0)
+    @patch.object(wide, "PIECE", 2048)
+    def test_direct_token_pieces(self):
+        data = b"token " * 3100
+        self.src.write_bytes(data)
+        wide.wide_encode(*self.tools, self.src, self.art, self.root, b"DH01")
+        original = self.art.read_bytes()
+        for workers in (1, 2):
+            wide.wide_decode(*self.tools, self.art, self.out, self.root,
+                             len(data), workers=workers)
+            self.assertEqual(self.out.read_bytes(), data)
+            self.assertEqual(self.art.read_bytes(), original)
+            self.out.unlink()
+        # One entry, one nested header. Shorten the first code to one byte.
+        start = 24 + wide.base.HEADER.size + wide.INFO.size
+        first, = wide.SIZE.unpack_from(original, start)
+        short = original[:start] + wide.SIZE.pack(1) + original[start + 4:start + 5]
+        for damaged in (original[:-1], original + b"x",
+                        short + original[start + 4 + first:]):
+            self.art.write_bytes(damaged)
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    wide.wide_decode(*self.tools, self.art, self.out, Path(tmp),
+                                     len(data), workers=2)
+            self.assertFalse(self.out.exists())
+
+    def test_invalid_fragment_plan(self):
+        self.src.write_bytes(b"ab " * 256)
+        subprocess.run([self.tools[0], "token-encode", self.src,
+                        self.out, self.art], check=True)
+        n = self.out.stat().st_size
+        crc = zlib.crc32(self.out.read_bytes())
+        plan = self.root / "ranges"
+        for ranges in (b"", b"x", wide.INFO.pack(0, 0), wide.INFO.pack(1, n),
+                       wide.INFO.pack(0, n - 1), wide.INFO.pack(0, n) * 2):
+            plan.write_bytes(ranges)
+            proc = subprocess.run([self.tools[0], "token-join", self.art, self.out,
+                                   plan, "768", str(n), str(crc)], stdout=subprocess.DEVNULL)
+            self.assertNotEqual(proc.returncode, 0)
+
     def test_split_inverse(self):
         # More cuts than lanes, unequal fragment lengths and a partial chunk.
         data = random.Random(291).randbytes(17 * 65536 + 9)

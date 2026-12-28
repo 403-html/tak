@@ -164,7 +164,7 @@ fn inverse(
         return Err("invalid inverse extent".into());
     }
     if n > 500_000_000 {
-        return global_rank::inverse(input, out, n, primary, None);
+        return global_rank::inverse(input, out, n, primary, global_rank::Storage::Serial);
     }
     let mut high = Level::default();
     high.pages.reserve_exact(n.div_ceil(WIDTH));
@@ -242,7 +242,11 @@ fn main() -> Result<()> {
     let [mode, source, target, rest @ ..] = args.as_slice() else {
         return Err("missing sort arguments".into());
     };
-    let input = File::open(source)?;
+    // Only the explicit consume command may overwrite its private work file.
+    let input = File::options()
+        .read(true)
+        .write(mode == "inverse-consume")
+        .open(source)?;
     let n = usize::try_from(input.metadata()?.len())?;
     if !(1..=LIMIT).contains(&n) {
         return Err("invalid sort extent".into());
@@ -257,6 +261,22 @@ fn main() -> Result<()> {
             let mut data = vec![0; n];
             input.take(n as u64).read_exact(&mut data)?;
             println!("{}", sort(&data, BufWriter::new(output))?);
+        }
+        ("inverse-consume", [p]) => {
+            let primary = p.parse()?;
+            if !(1..=n).contains(&primary) {
+                return Err("invalid transform index".into());
+            }
+            let mut work = input.try_clone()?;
+            let mut plan = BufWriter::new(output);
+            global_rank::inverse(
+                BufReader::new(input),
+                &mut plan,
+                n,
+                primary,
+                global_rank::Storage::Reuse(&mut work),
+            )?;
+            plan.flush()?;
         }
         ("inverse-split", [p, tmp]) => {
             let primary = p.parse()?;
@@ -273,7 +293,7 @@ fn main() -> Result<()> {
                 output,
                 n,
                 primary,
-                Some(&mut scratch),
+                global_rank::Storage::Split(&mut scratch),
             );
             drop(scratch);
             std::fs::remove_file(tmp)?;

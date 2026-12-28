@@ -297,10 +297,18 @@ def wide_decode(runner, sorter, source, target, scratch, limit, workers=1):
             if inner != b"RMG1" or not 1 <= count <= size <= limit:
                 raise ValueError("invalid token body")
             primary, crc = INFO.unpack(base.read_exact(src, INFO.size))
-            decode_block(runner, sorter, src, block, ordered, scratch, inner,
-                         count, primary, crc, workers)
+            if split_enabled(count):
+                if not 1 <= primary <= count:
+                    raise ValueError("invalid primary")
+                direct_pieces(runner, src, ordered, count, workers)
+            else:
+                decode_column(runner, src, ordered, scratch, inner, count, primary, workers)
             if src.read(1):
                 raise ValueError("trailing token data")
+            if split_enabled(count):
+                return join_tokens(runner, sorter, source, ordered, target, scratch,
+                                   primary, count, crc, size)
+            restore_column(sorter, block, ordered, scratch, count, primary, crc)
             restored = scratch / "expanded"
             subprocess.run([runner, "token-expand", source, block, restored, str(size)], check=True)
             block.unlink()
@@ -319,8 +327,8 @@ def decode_stream(runner, sorter, src, dst, scratch, limit, workers, magic, rema
     while remain:
         n = min(remain, GLOBAL_BLOCK if magic in (b"RSJ4", b"RMA1", b"RMG1") else BLOCK)
         primary, crc = INFO.unpack(base.read_exact(src, INFO.size))
-        decode_block(runner, sorter, src, block, ordered, scratch, magic,
-                     n, primary, crc, workers)
+        decode_column(runner, src, ordered, scratch, magic, n, primary, workers)
+        restore_column(sorter, block, ordered, scratch, n, primary, crc)
         with block.open("rb") as tmp:
             shutil.copyfileobj(tmp, dst)
         block.unlink()
@@ -329,14 +337,75 @@ def decode_stream(runner, sorter, src, dst, scratch, limit, workers, magic, rema
         raise ValueError("trailing data")
 
 
-def decode_block(runner, sorter, src, block, ordered, scratch, magic, n, primary, crc, workers):
+def split_enabled(n):
+    return n > SPLIT_THRESHOLD and os.environ.get("TAK_WIDE_SPLIT") == "1"
+
+
+def join_tokens(runner, sorter, source, ordered, target, scratch, primary, n, crc, size):
+    # Only the private sorted file may be recycled. Never pass the source here.
+    plan = scratch / "ranges"
+    subprocess.run([sorter, "inverse-consume", ordered, plan, str(primary)], check=True)
+    dst = target.open("xb")
+    try:
+        with dst:
+            subprocess.run([runner, "token-join", source, ordered, plan,
+                            str(size), str(n), str(crc)], stdout=dst, check=True)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    ordered.unlink()
+    plan.unlink()
+
+
+def direct_pieces(runner, src, ordered, n, workers):
+    """RFC 0295. Independent file positions, no overlapping output ranges."""
+    if workers not in (1, 2):
+        raise ValueError("expected one or two workers")
+    extent = os.fstat(src.fileno()).st_size
+    pending = deque()
+
+    def finish():
+        with pending.popleft() as proc:
+            if proc.wait():
+                raise subprocess.CalledProcessError(proc.returncode, proc.args)
+
+    with ordered.open("xb"):
+        pass
+    try:
+        for start in range(0, n, PIECE):
+            if len(pending) == workers:
+                finish()
+            size = min(n - start, PIECE)
+            length, = SIZE.unpack(base.read_exact(src, SIZE.size))
+            offset = src.tell()
+            if not 1 <= length <= 2 * size + 8 or offset + length > extent:
+                raise ValueError("invalid coded extent")
+            src.seek(length, os.SEEK_CUR)
+            args = [runner, "decode-rmg-slice", src.name, str(offset),
+                    str(length), str(size)]
+            with ordered.open("r+b") as dst:
+                dst.seek(start)
+                pending.append(subprocess.Popen(args, stdout=dst))
+        while pending:
+            finish()
+    finally:
+        for proc in pending:
+            with proc:
+                proc.kill()
+    if ordered.stat().st_size != n:
+        raise ValueError("invalid sorted size")
+
+
+def decode_column(runner, src, ordered, scratch, magic, n, primary, workers):
     if not 1 <= primary <= n:
         raise ValueError("invalid primary")
     with ordered.open("xb") as data:
         process_pieces(runner, magic, src, data, scratch, n,
                        decode=True, workers=workers)
-    # RFC 0292 costs an extra block of temporary storage. Opt in explicitly.
-    if n > SPLIT_THRESHOLD and os.environ.get("TAK_WIDE_SPLIT") == "1":
+
+
+def restore_column(sorter, block, ordered, scratch, n, primary, crc):
+    if split_enabled(n):
         subprocess.run([sorter, "inverse-split", ordered, block, str(primary),
                         scratch / "fragments"], check=True)
     else:
