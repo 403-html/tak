@@ -57,6 +57,7 @@ impl<B: Bits> Bits for Wrapper<B> {
 }
 const N: usize = 20;
 struct Mix {
+    odds: Vec<i16>,
     mass: Option<Box<RankMass>>,
     site: [usize; 5],
     pos: usize,
@@ -108,6 +109,14 @@ impl Mix {
         let mut w = [0; N];
         w[0] = 65536;
         Self {
+            // RFC 0305. Low byte counts zeros, high byte counts ones.
+            // Every log entry fits in i16. Keep colliding updates sequential.
+            odds: (0..65536)
+                .map(|k: usize| {
+                    let (a, b) = (k & 255, k >> 8);
+                    log[(4096 * a + 1024) / (a + b + 1)] as i16
+                })
+                .collect(),
             mass: None,
             conditioned,
             site: [0; 5],
@@ -183,8 +192,8 @@ impl Mix {
                 ((tag * K.next_power_of_two() + i) as u32).wrapping_mul(0x9e3779b9) ^ (key as u32);
             let j = (a.wrapping_mul(0x85ebca6b) >> 12) as usize;
             idx[i] = j;
-            let [a, b] = self.counts[j].map(u32::from);
-            x[i + 2] = self.log[((4096 * a + 1024) / (a + b + 1)) as usize];
+            let k = u16::from_le_bytes(self.counts[j]);
+            x[i + 2] = i32::from(self.odds[k as usize]);
         }
         let group = (tag / 256) * 8 + (tag % 256).min(7);
         let bit = if let Some(m) = &mut self.mass {
@@ -324,6 +333,19 @@ pub(super) fn decode_rows(input: &[u8], size: usize) -> Result<Vec<u8>, &'static
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn count_odds_match_integer_division() {
+        let model = Mix::new(true);
+        for a in 0..=u8::MAX {
+            for b in 0..=u8::MAX {
+                let key = usize::from(u16::from_le_bytes([a, b]));
+                let [a, b] = [a, b].map(u32::from);
+                let idx = (4096 * a + 1024) / (a + b + 1);
+                assert_eq!(i32::from(model.odds[key]), model.log[idx as usize]);
+            }
+        }
+    }
+
     #[test]
     fn independent_logistic_trace() {
         struct Trace(u64);

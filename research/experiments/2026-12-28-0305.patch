@@ -1,0 +1,29 @@
+--- a/benchmarks/runners/run_mix.rs
++++ b/benchmarks/runners/run_mix.rs
+@@ -103,4 +103,17 @@
+ }
+
++const RECIP: [u64; 512] = {
++    let mut r = [0; 512];
++    let mut d = 1;
++    while d < 512 {
++        r[d] = (1u64 << 32).div_ceil(d as u64);
++        d += 1;
++    }
++    r
++};
++fn count_index(a: u8, b: u8) -> usize {
++    let n = 4096 * u64::from(a) + 1024;
++    (n * RECIP[usize::from(a) + usize::from(b) + 1] >> 32) as usize
++}
+ impl Mix {
+     fn new(conditioned: bool) -> Self {
+@@ -184,6 +197,6 @@
+             let j = (a.wrapping_mul(0x85ebca6b) >> 12) as usize;
+             idx[i] = j;
+-            let [a, b] = self.counts[j].map(u32::from);
+-            x[i + 2] = self.log[((4096 * a + 1024) / (a + b + 1)) as usize];
++            let [a, b] = self.counts[j];
++            x[i + 2] = self.log[count_index(a, b)];
+         }
+         let group = (tag / 256) * 8 + (tag % 256).min(7);

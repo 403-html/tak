@@ -34,11 +34,10 @@ staged trial restored every byte under a 1 GB codec budget.
 The optional [split path](research/experiments/2026-12-28-inplace.md)
 reuses work files. On enwik9, scratch and destination together peaked
 at 904.14 MB during compression and 1,000.28 MB during decompression
-in sampled file lengths, excluding the existing source. The isolated
-decode took 665 seconds. The destination filesystem needs hard links.
-
-The [successor and length experiments](research/experiments/2026-12-28-successors.md)
-fell short of the size threshold for full-file testing.
+in sampled file lengths, excluding the existing source. The destination needs hard links.
+[Precomputed odds](research/experiments/2026-12-28-decisions.md)
+reduced median decode time by 5.8% on 23 small DH01 inputs.
+One full enwik9 decode took 657 seconds with the same archive.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
