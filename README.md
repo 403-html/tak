@@ -35,7 +35,9 @@ staged trial restored every byte under a 1 GB codec budget.
 halved the time spent substituting and expanding tokens on enwik9.
 An optional [interleaved inverse sort](research/experiments/2026-12-27-inverse.md)
 cut that stage from 391 to 189 seconds in one full enwik9 comparison.
-It uses extra temporary disk space.
+[Reusing the sorted block](research/experiments/2026-12-28-scratch.md)
+reduced peak temporary space for that path from 2.71 GB to 904 MB
+on enwik9, excluding the restored file.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.

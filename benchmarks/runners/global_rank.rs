@@ -78,6 +78,12 @@ impl<const W: usize> Page<W> {
     }
 }
 
+pub(super) enum Storage<'a> {
+    Serial,
+    Split(&'a mut std::fs::File),
+    Reuse(&'a mut std::fs::File),
+}
+
 fn indexed<const W: usize>(
     mut input: impl Read,
     out: impl Seek + Write,
@@ -86,7 +92,7 @@ fn indexed<const W: usize>(
     tree: Tree,
     mut freq: [usize; 256],
     mut buf: Vec<u8>,
-    scratch: Option<&mut std::fs::File>,
+    storage: Storage<'_>,
 ) -> Result<()> {
     let mut base = [0; 256];
     let mut total = 1;
@@ -122,12 +128,7 @@ fn indexed<const W: usize>(
         remaining -= size;
     }
     drop(input);
-    if let Some(file) = scratch {
-        if tree.bytes::<W>() <= super::WORK - 8_000_000 {
-            return interleave(out, file, n, primary, &levels, &tree, &base);
-        }
-    }
-    restore(out, n, primary, buf, |mut i| {
+    let lookup = |mut i: usize| {
         let mut id = 256 + NODES - 1;
         while id >= 256 {
             let node = id - 256;
@@ -136,7 +137,33 @@ fn indexed<const W: usize>(
             i = rank;
         }
         (id, base[id] + i)
-    })
+    };
+    let mut out = out;
+    let (scratch, reuse) = match storage {
+        Storage::Serial => (None, false),
+        Storage::Split(file) => (Some(file), false),
+        Storage::Reuse(file) => {
+            file.rewind()?;
+            (Some(file), true)
+        }
+    };
+    if let Some(file) = scratch {
+        if tree.bytes::<W>() <= super::WORK - 8_000_000 {
+            return interleave(out, file, n, primary, &levels, &tree, &base, reuse);
+        }
+        if reuse {
+            // The serial fallback writes one contiguous logical range.
+            write_range(&mut out, 0, n)?;
+            return restore(file, n, primary, buf, lookup);
+        }
+    }
+    restore(out, n, primary, buf, lookup)
+}
+
+fn write_range(out: &mut impl Write, offset: usize, len: usize) -> Result<()> {
+    out.write_all(&u32::try_from(offset)?.to_le_bytes())?;
+    out.write_all(&u32::try_from(len)?.to_le_bytes())?;
+    Ok(())
 }
 
 // Check this before emitting a large transform too. The BWT preserves
@@ -150,7 +177,7 @@ pub(super) fn inverse(
     out: impl Seek + Write,
     n: usize,
     primary: usize,
-    scratch: Option<&mut std::fs::File>,
+    storage: Storage<'_>,
 ) -> Result<()> {
     let mut freq = [0usize; 256];
     let mut buf = vec![0; 1 << 20];
@@ -166,9 +193,9 @@ pub(super) fn inverse(
     input.rewind()?;
     let tree = Tree::new(&freq);
     if tree.bytes::<6>() <= super::WORK {
-        indexed::<6>(input, out, n, primary, tree, freq, buf, scratch)
+        indexed::<6>(input, out, n, primary, tree, freq, buf, storage)
     } else if tree.bytes::<40>() <= super::WORK {
-        indexed::<40>(input, out, n, primary, tree, freq, buf, scratch)
+        indexed::<40>(input, out, n, primary, tree, freq, buf, storage)
     } else {
         Err("inverse index exceeds process budget".into())
     }
@@ -194,6 +221,7 @@ fn interleave<const W: usize>(
     levels: &[Vec<Page<W>>; NODES],
     tree: &Tree,
     base: &[usize; 256],
+    reuse: bool,
 ) -> Result<()> {
     use std::io::SeekFrom;
     let mut parts: Vec<_> = (0..=n / STRIDE).map(|_| Fragment::default()).collect();
@@ -265,11 +293,16 @@ fn interleave<const W: usize>(
     let mut row = 0;
     let mut end = n;
     let mut buf = vec![0; CHUNK];
+    let mut ranges = Vec::new();
     while row != primary {
         let part = &mut parts[row / STRIDE];
         row = part.next.take().ok_or("repeated inverse cut")?;
         for &(offset, len) in &part.blocks {
             end = end.checked_sub(len).ok_or("invalid fragment extent")?;
+            if reuse {
+                ranges.push((offset, len));
+                continue;
+            }
             scratch.seek(SeekFrom::Start(offset as u64))?;
             scratch.read_exact(&mut buf[..len])?;
             out.seek(SeekFrom::Start(end as u64))?;
@@ -278,6 +311,10 @@ fn interleave<const W: usize>(
     }
     if end != 0 {
         return Err("disconnected inverse path".into());
+    }
+    // Each chunk already has forward byte order. Reverse only their sequence.
+    for (offset, len) in ranges.into_iter().rev() {
+        write_range(&mut out, offset, len)?;
     }
     Ok(())
 }
@@ -309,7 +346,7 @@ mod tests {
             Tree::new(&freq),
             freq,
             vec![0; 997],
-            None,
+            Storage::Serial,
         )
         .unwrap();
         assert_eq!(out.into_inner(), data);
@@ -334,11 +371,20 @@ mod tests {
                 &mut restored,
                 data.len(),
                 primary,
-                None,
+                Storage::Serial,
             )
             .unwrap();
             assert_eq!(restored.into_inner(), data);
         }
-        assert!(inverse(Cursor::new([0, 0]), Cursor::new(Vec::new()), 2, 1, None).is_err());
+        assert!(
+            inverse(
+                Cursor::new([0, 0]),
+                Cursor::new(Vec::new()),
+                2,
+                1,
+                Storage::Serial
+            )
+            .is_err()
+        );
     }
 }

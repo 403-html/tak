@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const LIMIT: u64 = 1_000_000_000;
 
@@ -217,18 +217,88 @@ fn flush_batch(
     Ok(())
 }
 
-fn expand(head: &str, src: &str, dst: &str, limit: u64) -> Result<()> {
-    let d = dictionary(head, limit)?;
-    let mut out = BufWriter::new(File::create_new(dst)?);
+// RFC 0293. Read forward chunks from the recycled sorted block.
+struct Joined {
+    data: File,
+    plan: BufReader<File>,
+    left: u64,
+    in_range: u64,
+    length: u64,
+}
+impl Joined {
+    fn open(src: &str, plan: &str, length: u64) -> Result<Self> {
+        let data = File::open(src)?;
+        let plan = File::open(plan)?;
+        let entries = plan.metadata()?.len();
+        let max_ranges = length / 32768 + length / 65536 + 1;
+        if !(1..=LIMIT).contains(&length)
+            || data.metadata()?.len() != length
+            || entries == 0
+            || entries % 8 != 0
+            || entries / 8 > max_ranges
+        {
+            return Err("invalid fragment extent".into());
+        }
+        Ok(Self {
+            data,
+            plan: BufReader::new(plan),
+            left: length,
+            in_range: 0,
+            length,
+        })
+    }
+}
+impl Read for Joined {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::{Error, ErrorKind};
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.in_range == 0 {
+            if self.left == 0 {
+                if self.plan.read(&mut [0])? != 0 {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                return Ok(0);
+            }
+            let mut field = [0; 4];
+            self.plan.read_exact(&mut field)?;
+            let offset = u64::from(u32::from_le_bytes(field));
+            self.plan.read_exact(&mut field)?;
+            let len = u64::from(u32::from_le_bytes(field));
+            if len == 0 || len > self.left || offset + len > self.length {
+                return Err(Error::new(ErrorKind::InvalidData, "invalid fragment range"));
+            }
+            self.data.seek(SeekFrom::Start(offset))?;
+            self.in_range = len;
+        }
+        let count = buf.len().min(self.in_range as usize);
+        self.data.read_exact(&mut buf[..count])?;
+        self.left -= count as u64;
+        self.in_range -= count as u64;
+        Ok(count)
+    }
+}
+
+fn expand(
+    d: Dictionary,
+    mut input: impl Read,
+    dst: impl Write,
+    expected: Option<u32>,
+) -> Result<()> {
+    let mut out = BufWriter::new(dst);
     let mut crc = Crc::new();
+    let mut inner = Crc::new();
     let mut remain = d.n;
-    let mut input = File::open(src)?;
     let mut buf = [0; 65536];
     let mut batch = Vec::with_capacity(buf.len() + 48);
     loop {
         let k = input.read(&mut buf)?;
         if k == 0 {
             break;
+        }
+        if expected.is_some() {
+            inner.update(&buf[..k]);
         }
         for &c in &buf[..k] {
             if let Some(word) = &d.words[c as usize] {
@@ -242,6 +312,9 @@ fn expand(head: &str, src: &str, dst: &str, limit: u64) -> Result<()> {
         }
     }
     flush_batch(&mut batch, &mut remain, &mut crc, &mut out)?;
+    if expected.is_some_and(|v| v != !inner.0) {
+        return Err("inner checksum mismatch".into());
+    }
     if remain != 0 || !crc.0 != d.checksum {
         return Err("token size or checksum mismatch".into());
     }
@@ -257,8 +330,24 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             println!("{} {}", d.offset, d.n);
             Ok(())
         }
-        [op, head, src, dst, limit] if op == "token-expand" => {
-            expand(head, src, dst, limit.parse()?)
+        [op, head, src, dst, limit] if op == "token-expand" => expand(
+            dictionary(head, limit.parse()?)?,
+            File::open(src)?,
+            File::create_new(dst)?,
+            None,
+        ),
+        [op, head, src, plan, limit, n, crc] if op == "token-join" => {
+            let d = dictionary(head, limit.parse()?)?;
+            let n = n.parse()?;
+            if n > d.n {
+                return Err("invalid inner length".into());
+            }
+            expand(
+                d,
+                Joined::open(src, plan, n)?,
+                std::io::stdout().lock(),
+                Some(crc.parse()?),
+            )
         }
         _ => Err("invalid token arguments".into()),
     }
