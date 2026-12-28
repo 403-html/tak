@@ -1,0 +1,41 @@
+Cumulative elapsed seconds, peak child KiB, user seconds and system seconds.
+check_output includes preprocessing and sort. direct_pieces includes entropy.
+Monitor reports seconds, independent logical and allocated byte maxima,
+then the last sample to increase either maximum (seconds, lengths and allocated bytes).
+All comparisons passed. Sorted digests follow each run.
+
+Encode
+check_output 891.9558890970002 937968 864.680065 5.892283
+full 1379.3602002810003 937968 1809.162334 9.432401
+monitor 1379.4535961839993 904140735 908402688 (916.5078851380003, {'scratch/code-875000000': (4253267, 4255744), 'scratch/block': (875000000, 904146944), 'scratch/code-750000000': (0, 0), 'encoded': (0, 0)})
+f9412572d4825e6ab2f573b842ae424629ba2f85af07191235bd47bf2fb73aac  encoded
+063269ac1b945b3163f6e7a9fb4a9365050458f2f178b1add39082c7c4d506f6  scratch/block
+
+Initial decode
+direct_pieces 521.2372945810002 195140 955.738687 5.464064
+full 730.0549301449992 827832 1159.798826 10.024368
+monitor 730.1230005389989 1000280960 1000288256 (726.7314279279999, {'scratch/ranges': (280960, 282624), 'tmpjhjw4t60/output': (1000000000, 1000005632)})
+159b85351e5f76e60cbe32e04c677847a9ecba3adc79addab6f4c6c7aa3744bc  restored
+f9412572d4825e6ab2f573b842ae424629ba2f85af07191235bd47bf2fb73aac  art
+063269ac1b945b3163f6e7a9fb4a9365050458f2f178b1add39082c7c4d506f6  /tmp/r298/tmpjhjw4t60/output
+
+Isolated decode
+direct_pieces 452.8052481759987 195364 878.678282 4.963381
+full 664.5755152630009 827952 1084.570057 9.593106
+monitor 664.6260260480012 1000280960 1000288256 (661.2724650769997, {'scratch/ranges': (280960, 282624), 'tmpr0s2pebq/output': (1000000000, 1000005632)})
+159b85351e5f76e60cbe32e04c677847a9ecba3adc79addab6f4c6c7aa3744bc  restored
+f9412572d4825e6ab2f573b842ae424629ba2f85af07191235bd47bf2fb73aac  art
+063269ac1b945b3163f6e7a9fb4a9365050458f2f178b1add39082c7c4d506f6  /tmp/r298/repeat/tmpr0s2pebq/output
+
+Logical bounds from the verified artifact in bytes
+Lengths 24305794 40886907 20051848 20848596 17603294 15160625 18314533 4253267
+Sort ceiling 904140747
+At head 7 926708555
+At head 6 912728801
+At head 5 805332095
+At head 4 701180691
+At head 3 596232539
+At head 2 512119446
+At head 1 411425240
+At head 0 286425240
+Assembly upper bound 202312179

@@ -280,46 +280,168 @@ impl Read for Joined {
     }
 }
 
-fn expand(
-    d: Dictionary,
-    mut input: impl Read,
-    dst: impl Write,
-    expected: Option<u32>,
-) -> Result<()> {
-    let mut out = BufWriter::new(dst);
-    let mut crc = Crc::new();
-    let mut inner = Crc::new();
-    let mut remain = d.n;
+// RFC 0298. The inverse writes a physical partition in arbitrary logical order.
+struct Span {
+    offset: u64,
+    len: usize,
+    logical: usize,
+}
+
+fn partition(joined: &mut Joined) -> Result<Vec<Span>> {
+    let mut spans = Vec::new();
+    let mut pos = 0;
+    let mid = joined.length as usize / 2;
+    for _ in 0..joined.plan.get_ref().metadata()?.len() / 8 {
+        let mut field = [0; 4];
+        joined.plan.read_exact(&mut field)?;
+        let mut offset = u64::from(u32::from_le_bytes(field));
+        joined.plan.read_exact(&mut field)?;
+        let mut len = u32::from_le_bytes(field) as usize;
+        if len == 0 || len > joined.length as usize - pos {
+            return Err("invalid fragment length".into());
+        }
+        if pos < mid && pos + len > mid {
+            let prefix = mid - pos;
+            spans.push(Span {
+                offset,
+                len: prefix,
+                logical: pos,
+            });
+            offset += prefix as u64;
+            len -= prefix;
+            pos = mid;
+        }
+        spans.push(Span {
+            offset,
+            len,
+            logical: pos,
+        });
+        pos += len;
+    }
+    spans.sort_unstable_by_key(|s| s.offset);
+    let mut end = 0;
+    for s in &spans {
+        if s.offset != end {
+            return Err("fragment gap or overlap".into());
+        }
+        end += s.len as u64;
+    }
+    if end != joined.length {
+        return Err("incomplete partition".into());
+    }
+    Ok(spans)
+}
+
+fn inplace(d: Dictionary, src: &str, plan: &str, n: u64, expected: u32) -> Result<()> {
+    if n > d.n {
+        return Err("invalid inner length".into());
+    }
+    let mut joined = Joined::open(src, plan, n)?;
+    let mut spans = partition(&mut joined)?;
+    let mut input = joined.data;
+    let mut output = File::options().write(true).open(src)?;
+    let mid = n as usize / 2;
+    let mut half = vec![0; n as usize - mid];
+    for s in spans.iter().filter(|s| s.logical < mid) {
+        input.seek(SeekFrom::Start(s.offset))?;
+        input.read_exact(&mut half[s.logical..s.logical + s.len])?;
+    }
+
+    // Pack the unread spans rightwards. Copy backwards even within a span
+    // because a small displacement can make the source and destination overlap.
+    let mut tail = d.n;
     let mut buf = [0; 65536];
-    let mut batch = Vec::with_capacity(buf.len() + 48);
-    loop {
-        let k = input.read(&mut buf)?;
-        if k == 0 {
-            break;
-        }
-        if expected.is_some() {
-            inner.update(&buf[..k]);
-        }
-        for &c in &buf[..k] {
-            if let Some(word) = &d.words[c as usize] {
-                batch.extend_from_slice(word);
-            } else {
-                batch.push(c);
+    for s in spans.iter_mut().rev().filter(|s| s.logical >= mid) {
+        tail -= s.len as u64;
+        if tail != s.offset {
+            let mut left = s.len;
+            while left > 0 {
+                let k = left.min(buf.len());
+                left -= k;
+                input.seek(SeekFrom::Start(s.offset + left as u64))?;
+                input.read_exact(&mut buf[..k])?;
+                output.seek(SeekFrom::Start(tail + left as u64))?;
+                output.write_all(&buf[..k])?;
             }
-            if batch.len() >= buf.len() {
-                flush_batch(&mut batch, &mut remain, &mut crc, &mut out)?;
-            }
+            s.offset = tail;
         }
     }
-    flush_batch(&mut batch, &mut remain, &mut crc, &mut out)?;
-    if expected.is_some_and(|v| v != !inner.0) {
-        return Err("inner checksum mismatch".into());
+
+    output.rewind()?;
+    let mut state = Expansion::new(tail);
+    state.part(&d, &half[..mid], &mut output, true)?;
+    for s in spans.iter().filter(|s| s.logical >= mid) {
+        input.seek(SeekFrom::Start(s.offset))?;
+        let i = s.logical - mid;
+        input.read_exact(&mut half[i..i + s.len])?;
     }
-    if remain != 0 || !crc.0 != d.checksum {
-        return Err("token size or checksum mismatch".into());
+    // Only now may expansion use the previously reserved suffix.
+    state.remain += d.n - tail;
+    state.part(&d, &half[..], &mut output, true)?;
+    state.finish(&d, Some(expected))
+}
+
+struct Expansion {
+    remain: u64,
+    crc: Crc,
+    inner: Crc,
+}
+impl Expansion {
+    fn new(remain: u64) -> Self {
+        Self {
+            remain,
+            crc: Crc::new(),
+            inner: Crc::new(),
+        }
     }
-    out.flush()?;
-    Ok(())
+    fn part(
+        &mut self,
+        d: &Dictionary,
+        mut input: impl Read,
+        dst: impl Write,
+        check_inner: bool,
+    ) -> Result<()> {
+        let mut out = BufWriter::new(dst);
+        let mut buf = [0; 65536];
+        let mut batch = Vec::with_capacity(buf.len() + 48);
+        loop {
+            let k = input.read(&mut buf)?;
+            if k == 0 {
+                break;
+            }
+            if check_inner {
+                self.inner.update(&buf[..k]);
+            }
+            for &c in &buf[..k] {
+                if let Some(word) = &d.words[c as usize] {
+                    batch.extend_from_slice(word);
+                } else {
+                    batch.push(c);
+                }
+                if batch.len() >= buf.len() {
+                    flush_batch(&mut batch, &mut self.remain, &mut self.crc, &mut out)?;
+                }
+            }
+        }
+        flush_batch(&mut batch, &mut self.remain, &mut self.crc, &mut out)?;
+        out.flush()?;
+        Ok(())
+    }
+    fn finish(self, d: &Dictionary, expected: Option<u32>) -> Result<()> {
+        if expected.is_some_and(|v| v != !self.inner.0) {
+            return Err("inner checksum mismatch".into());
+        }
+        if self.remain != 0 || !self.crc.0 != d.checksum {
+            return Err("token size or checksum mismatch".into());
+        }
+        Ok(())
+    }
+}
+
+fn expand(d: Dictionary, input: impl Read, dst: impl Write, expected: Option<u32>) -> Result<()> {
+    let mut state = Expansion::new(d.n);
+    state.part(&d, input, dst, expected.is_some())?;
+    state.finish(&d, expected)
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
@@ -335,6 +457,13 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             File::open(src)?,
             File::create_new(dst)?,
             None,
+        ),
+        [op, head, src, plan, limit, n, crc] if op == "token-inplace" => inplace(
+            dictionary(head, limit.parse()?)?,
+            src,
+            plan,
+            n.parse()?,
+            crc.parse()?,
         ),
         [op, head, src, plan, limit, n, crc] if op == "token-join" => {
             let d = dictionary(head, limit.parse()?)?;
