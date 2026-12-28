@@ -37,6 +37,9 @@ at 904.14 MB during compression and 1,000.28 MB during decompression
 in sampled file lengths, excluding the existing source. The isolated
 decode took 665 seconds. The destination filesystem needs hard links.
 
+The [successor and length experiments](research/experiments/2026-12-28-successors.md)
+fell short of the size threshold for full-file testing.
+
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
 It took less than half the total time in each direction on both

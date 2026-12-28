@@ -1,0 +1,75 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -16,7 +16,44 @@
+     }
+ }
+
++struct History {
++    rows: Vec<(u64, u32)>,
++}
++impl History {
++    fn new() -> Self {
++        Self {
++            rows: vec![(0, 0); 512 * (1 + 256 + 4096)],
++        }
++    }
++    fn keys(site: [usize; 5]) -> [usize; 3] {
++        let [tag, f, _, _, g] = site;
++        let base = (tag - 512) * (1 + 256 + 4096);
++        [base, base + 1 + f, base + 257 + 16 * f + g]
++    }
++    fn features(&self, site: [usize; 5], x: &mut [i32; WIDTH], log: &[i32]) {
++        for (i, key) in Self::keys(site).into_iter().enumerate() {
++            if (cfg!(symbol) && i != 1) || (cfg!(geometry) && i != 2) {
++                continue;
++            }
++            let (bits, k) = self.rows[key];
++            for (j, w) in [4, 16, 64].into_iter().enumerate() {
++                let n = k.min(w);
++                let ones = (bits & (u64::MAX >> (64 - w))).count_ones();
++                x[20 + 3 * i + j] = log[((4096 * (n - ones) + 2048) / (n + 1)) as usize] / 2;
++            }
++        }
++    }
++    fn update(&mut self, site: [usize; 5], bit: bool) {
++        for key in Self::keys(site) {
++            let (bits, k) = &mut self.rows[key];
++            *bits = (*bits << 1) | u64::from(bit);
++            *k = (*k + 1).min(64);
++        }
++    }
++}
++
+ pub(super) struct RankMass {
++    history: History,
+     switch: Option<Box<Switch>>,
+     weights: Vec<[i32; WIDTH]>,
+     order: [u8; 256],
+@@ -39,6 +76,7 @@
+         let mut row = [0; WIDTH];
+         row[0] = 65536;
+         Self {
++            history: History::new(),
+             switch: switch.then(|| Box::new(Switch::new())),
+             weights: vec![row; 32],
+             order: std::array::from_fn(|i| i as u8),
+@@ -183,6 +221,9 @@
+                 x[i + 20] = log[odds as usize] / 2;
+             }
+         }
++        if tag >= 512 {
++            self.history.features(site, &mut x, log);
++        }
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
+             let bit = model.code(raw, expected, site, [a, b], group, &x, q, inv);
+@@ -191,6 +232,9 @@
+         } else {
+             logistic(raw, expected, x, &mut self.weights[group], inv)
+         };
++        if tag >= 512 {
++            self.history.update(site, bit);
++        }
+         if !rank {
+             return bit;
+         }
