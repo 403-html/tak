@@ -42,7 +42,8 @@ reduced peak child memory on full enwik9 from 848 to 716 MB.
 The default decoded faster in that trial (642 versus 717 seconds).
 [Four recent symbols](research/experiments/2026-12-28-priors.md#5-full-enwik9)
 helped Df49 save another 105,096 bytes over DH01 on enwik9.
-The full decode took 650 seconds within the 1 GB budget.
+A [paired decoder trial](research/experiments/2026-12-28-paired.md#3-full-enwik9)
+cut full decode time from 640 to 605 seconds within the 1 GB budget.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.

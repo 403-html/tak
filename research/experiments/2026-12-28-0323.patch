@@ -1,0 +1,107 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -171,7 +171,7 @@
+         x[..20].copy_from_slice(&base);
+         for k in 0..4 {
+-            x[40 + k] = 128 * (age(b, k) - age(a, k));
++            x[20 + k] = 128 * (age(b, k) - age(a, k));
+         }
+-        x[44..52].copy_from_slice(
++        x[24..32].copy_from_slice(
+             &[
+                 age(t, 0) - age(o, 0),
+@@ -203,5 +203,5 @@
+             for i in 0..20 {
+                 let odds = (4096 * u64::from(left[i]) + 2048) / (u64::from(self.remaining[i]) + 1);
+-                x[i + 20] = log[odds as usize] / 2;
++                x[i + 32] = log[odds as usize] / 2;
+             }
+         }
+@@ -231,7 +231,25 @@
+         }
+         let bit = if let Some(model) = &mut self.switch {
+-            let q = estimate(&self.weights[group], &x, inv);
++            let narrow = cfg!(skip) && tag >= 512;
++            let q = if narrow {
++                estimate::<32>(
++                    self.weights[group][..32].try_into().unwrap(),
++                    x[..32].try_into().unwrap(),
++                    inv,
++                )
++            } else {
++                estimate(&self.weights[group], &x, inv)
++            };
+             let bit = model.code(raw, expected, site, [a, b], group, &x, q, inv);
+-            train(&mut self.weights[group], &x, q, bit);
++            if narrow {
++                train::<32>(
++                    (&mut self.weights[group][..32]).try_into().unwrap(),
++                    x[..32].try_into().unwrap(),
++                    q,
++                    bit,
++                )
++            } else {
++                train(&mut self.weights[group], &x, q, bit)
++            }
+             bit
+         } else {
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -75,16 +75,28 @@
+         let [a, b] = boundary;
+         let mut x = [0; EXTENDED];
+-        x[..40].copy_from_slice(&base[..40]);
+-        x[52..].copy_from_slice(&base[40..]);
++        x[..32].copy_from_slice(&base[..32]);
++        x[44..].copy_from_slice(&base[32..]);
+         for i in 0..4 {
+-            x[40 + i] = self.lengths[a][i] - self.lengths[b][i];
++            x[32 + i] = self.lengths[a][i] - self.lengths[b][i];
+         }
+-        x[44..48].copy_from_slice(&self.lengths[f]);
+-        x[48..50].copy_from_slice(&self.lengths[o][..2]);
+-        x[50..52].copy_from_slice(&self.lengths[t][..2]);
++        x[36..40].copy_from_slice(&self.lengths[f]);
++        x[40..42].copy_from_slice(&self.lengths[o][..2]);
++        x[42..44].copy_from_slice(&self.lengths[t][..2]);
+         let lane = &mut self.lanes[group];
+         let local = &mut lane.by_geometry[g];
+-        let general = estimate(&lane.general, &x, inv);
+-        let specialized = estimate(local, &x, inv);
++        let narrow = cfg!(skip) && site[0] >= 512;
++        let predict = |w: &[i32; EXTENDED]| {
++            if narrow {
++                estimate::<44>(
++                    w[..44].try_into().unwrap(),
++                    x[..44].try_into().unwrap(),
++                    inv,
++                )
++            } else {
++                estimate(w, &x, inv)
++            }
++        };
++        let general = predict(&lane.general);
++        let specialized = predict(local);
+         let pair = mix(lane.inner, general, plain);
+         let p = mix(lane.outer, pair, specialized);
+@@ -111,6 +123,18 @@
+         lane.inner = posterior(lane.inner, general, plain, bit);
+         lane.outer = posterior(lane.outer, pair, specialized, bit);
+-        train(&mut lane.general, &x, general, bit);
+-        train(local, &x, specialized, bit);
++        let mut_update = |w: &mut [i32; EXTENDED], q| {
++            if narrow {
++                train::<44>(
++                    (&mut w[..44]).try_into().unwrap(),
++                    x[..44].try_into().unwrap(),
++                    q,
++                    bit,
++                )
++            } else {
++                train(w, &x, q, bit)
++            }
++        };
++        mut_update(&mut lane.general, general);
++        mut_update(local, specialized);
+         bit
+     }

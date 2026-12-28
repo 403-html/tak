@@ -1,0 +1,60 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -26,4 +26,5 @@
+     runs: usize,
+     freq: [[u32; 8]; 256],
++    mirror: Vec<[u16; 4]>,
+     pairs: Vec<[u32; 4]>,
+     incoming: [[u32; 4]; 256],
+@@ -52,4 +53,5 @@
+             runs: 0,
+             freq: [[0; 8]; 256],
++            mirror: vec![[0; 4]; 65536],
+             pairs: vec![[0; 4]; 65536],
+             incoming: [[0; 4]; 256],
+@@ -73,4 +75,8 @@
+             if self.runs > 0 {
+                 self.pairs[f * 256 + s][i] += 1;
++                if i == 0 || i == 2 {
++                    self.mirror[f * 256 + s][i] += 1;
++                    self.mirror[s * 256 + f][i + 1] += 1;
++                }
+                 self.pair_total[f][i] += 1;
+                 self.incoming[s][i] += 1;
+@@ -80,4 +86,8 @@
+                 let next = self.ring[(self.runs - n) & MASK] as usize;
+                 self.pairs[old * 256 + next][i] -= 1;
++                if i == 0 || i == 2 {
++                    self.mirror[old * 256 + next][i] -= 1;
++                    self.mirror[next * 256 + old][i + 1] -= 1;
++                }
+                 self.pair_total[old][i] -= 1;
+                 self.incoming[next][i] -= 1;
+@@ -212,10 +222,8 @@
+                 for (j, row) in edges.chunks_exact_mut(4).enumerate() {
+                     let src = self.order[j] as usize;
+-                    let ab = self.pairs[256 * src + s];
+-                    let ba = self.pairs[256 * s + src];
+-                    row[0] += ab[0];
+-                    row[1] += ba[0];
+-                    row[2] += ab[2];
+-                    row[3] += ba[2];
++                    let counts = self.mirror[256 * src + s];
++                    for i in 0..4 {
++                        row[i] += u32::from(counts[i]);
++                    }
+                 }
+             }
+@@ -292,4 +300,12 @@
+             m.observe(rank, m.order[rank], i % 17 + 1);
+             if i % 1024 == 0 || i >= 69999 {
++                let src = m.order[0] as usize;
++                for dst in 0..256 {
++                    let row = m.mirror[256 * src + dst];
++                    for h in [0, 2] {
++                        assert_eq!(u32::from(row[h]), m.pairs[256 * src + dst][h]);
++                        assert_eq!(u32::from(row[h + 1]), m.pairs[256 * dst + src][h]);
++                    }
++                }
+                 assert_eq!(m.left(256), m.remaining);
+                 for (j, &n) in WINDOWS.iter().enumerate() {
