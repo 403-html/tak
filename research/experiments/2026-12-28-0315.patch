@@ -1,0 +1,47 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -6,5 +6,5 @@
+ const WINDOWS: [usize; 8] = [4, 16, 64, 256, 1024, 4096, 16384, 65536];
+ const MASK: usize = 65535;
+-const WIDTH: usize = 52;
++const WIDTH: usize = 53;
+ // RFC 0297. Four histories have byte keys, four add a four-bit suffix.
+ const ROWS: usize = 4 * 256 + 4 * 4096;
+@@ -151,5 +151,5 @@
+             x[40 + k] = 128 * (age(b, k) - age(a, k));
+         }
+-        x[44..].copy_from_slice(
++        x[44..52].copy_from_slice(
+             &[
+                 age(t, 0) - age(o, 0),
+@@ -184,4 +184,30 @@
+             }
+         }
++        if rank && tag >= 256 && d <= if cfg!(single) { 0 } else { 2 } {
++            let score = |symbols: &[u8]| {
++                let mut sum = 2u64;
++                for &symbol in symbols {
++                    let s = usize::from(symbol);
++                    for src in [f, o] {
++                        for k in [0, 2] {
++                            let direct = u64::from(self.pairs[256 * src + s][k]);
++                            let back = u64::from(self.pairs[256 * s + src][k]);
++                            let n = if cfg!(forward) {
++                                2 * direct
++                            } else if cfg!(reverse) {
++                                2 * back
++                            } else {
++                                direct + back
++                            };
++                            sum += 32768 * n / (1 + u64::from(self.pair_total[src][k]));
++                        }
++                    }
++                }
++                sum
++            };
++            let l = score(&self.order[self.lo..mid]);
++            let r = score(&self.order[mid..self.hi]);
++            x[52] = log[(4096 * l / (l + r)) as usize] / 2;
++        }
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);

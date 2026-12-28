@@ -1,0 +1,106 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -6,5 +6,5 @@
+ const WINDOWS: [usize; 8] = [4, 16, 64, 256, 1024, 4096, 16384, 65536];
+ const MASK: usize = 65535;
+-const WIDTH: usize = 52;
++const WIDTH: usize = 53;
+ // RFC 0297. Four histories have byte keys, four add a four-bit suffix.
+ const ROWS: usize = 4 * 256 + 4 * 4096;
+@@ -26,4 +26,7 @@
+     freq: [[u32; 8]; 256],
+     pairs: Vec<[u32; 4]>,
++    incoming: [[u32; 4]; 256],
++    live: [u32; 8],
++    exposure: [u32; 8],
+     pair_total: [[u32; 4]; 256],
+     contexts: [usize; 8],
+@@ -48,4 +51,7 @@
+             freq: [[0; 8]; 256],
+             pairs: vec![[0; 4]; 65536],
++            incoming: [[0; 4]; 256],
++            live: [0; 8],
++            exposure: [0; 8],
+             pair_total: [[0; 4]; 256],
+             contexts: std::array::from_fn(context_base),
+@@ -65,4 +71,5 @@
+                 self.pairs[f * 256 + s][i] += 1;
+                 self.pair_total[f][i] += 1;
++                self.incoming[s][i] += 1;
+             }
+             if self.runs > n {
+@@ -71,4 +78,5 @@
+                 self.pairs[old * 256 + next][i] -= 1;
+                 self.pair_total[old][i] -= 1;
++                self.incoming[next][i] -= 1;
+             }
+         }
+@@ -107,4 +115,15 @@
+         // The current symbol cannot start the next run. Adjacent pairs
+         // already exclude this diagonal. Other histories may contain it.
++        for j in 0..8 {
++            let src = self.order[j / 4] as usize;
++            let k = (j / 2 % 2) * 2;
++            let (total, excluded) = if j % 2 == 0 {
++                (self.pair_total[src][k], self.pairs[src * 256 + s][k])
++            } else {
++                (self.incoming[src][k], self.pairs[s * 256 + src][k])
++            };
++            self.exposure[j] = total;
++            self.live[j] = total - excluded;
++        }
+         self.lo = 1;
+         self.hi = 256;
+@@ -151,5 +170,5 @@
+             x[40 + k] = 128 * (age(b, k) - age(a, k));
+         }
+-        x[44..].copy_from_slice(
++        x[44..52].copy_from_slice(
+             &[
+                 age(t, 0) - age(o, 0),
+@@ -184,4 +203,31 @@
+             }
+         }
++        let mut edges = [0u32; 8];
++        if rank {
++            for &symbol in &self.order[self.lo..mid] {
++                let s = usize::from(symbol);
++                for (j, n) in edges.iter_mut().enumerate() {
++                    let src = self.order[j / 4] as usize;
++                    let pair = if j % 2 == 0 {
++                        src * 256 + s
++                    } else {
++                        s * 256 + src
++                    };
++                    *n += self.pairs[pair][(j / 2 % 2) * 2];
++                }
++            }
++            if !cfg!(tail) || tag >= 256 {
++                let (mut l, mut r) = (0, 0);
++                for (j, &count) in edges.iter().enumerate() {
++                    if (cfg!(outbound) && j % 2 == 1) || (cfg!(inbound) && j % 2 == 0) {
++                        continue;
++                    }
++                    let rate = |c| 1 + 65536 * u64::from(c) / (1 + u64::from(self.exposure[j]));
++                    l += rate(count);
++                    r += rate(self.live[j] - count);
++                }
++                x[52] = log[(4096 * l / (l + r)) as usize] / 2;
++            }
++        }
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
+@@ -197,4 +243,7 @@
+         if bit {
+             self.lo = mid;
++            for (v, c) in self.live.iter_mut().zip(edges) {
++                *v -= c;
++            }
+             for (n, v) in self.remaining.iter_mut().zip(left) {
+                 *n -= v;
+@@ -202,4 +251,5 @@
+         } else {
+             self.hi = mid;
++            self.live = edges;
+             self.remaining = left;
+         }

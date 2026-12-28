@@ -1,0 +1,140 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -6,5 +6,6 @@
+ const WINDOWS: [usize; 8] = [4, 16, 64, 256, 1024, 4096, 16384, 65536];
+ const MASK: usize = 65535;
+-const WIDTH: usize = 52;
++const N: usize = if cfg!(three) { 12 } else { 16 };
++const WIDTH: usize = 53;
+ // RFC 0297. Four histories have byte keys, four add a four-bit suffix.
+ const ROWS: usize = 4 * 256 + 4 * 4096;
+@@ -26,4 +27,8 @@
+     freq: [[u32; 8]; 256],
+     pairs: Vec<[u32; 4]>,
++    incoming: [[u32; 4]; 256],
++    live: [u32; N],
++    scale: [u64; N],
++    rates: Vec<u64>,
+     pair_total: [[u32; 4]; 256],
+     contexts: [usize; 8],
+@@ -48,4 +53,8 @@
+             freq: [[0; 8]; 256],
+             pairs: vec![[0; 4]; 65536],
++            incoming: [[0; 4]; 256],
++            live: [0; N],
++            scale: [0; N],
++            rates: (1..=32769).map(|d| (1u64 << 48).div_ceil(d)).collect(),
+             pair_total: [[0; 4]; 256],
+             contexts: std::array::from_fn(context_base),
+@@ -65,4 +74,5 @@
+                 self.pairs[f * 256 + s][i] += 1;
+                 self.pair_total[f][i] += 1;
++                self.incoming[s][i] += 1;
+             }
+             if self.runs > n {
+@@ -71,4 +81,5 @@
+                 self.pairs[old * 256 + next][i] -= 1;
+                 self.pair_total[old][i] -= 1;
++                self.incoming[next][i] -= 1;
+             }
+         }
+@@ -107,4 +118,15 @@
+         // The current symbol cannot start the next run. Adjacent pairs
+         // already exclude this diagonal. Other histories may contain it.
++        for j in 0..N {
++            let src = self.order[j / 4] as usize;
++            let k = (j / 2 % 2) * 2;
++            let (total, excluded) = if j % 2 == 0 {
++                (self.pair_total[src][k], self.pairs[src * 256 + s][k])
++            } else {
++                (self.incoming[src][k], self.pairs[s * 256 + src][k])
++            };
++            self.scale[j] = self.rates[total as usize];
++            self.live[j] = total - excluded;
++        }
+         self.lo = 1;
+         self.hi = 256;
+@@ -151,5 +173,5 @@
+             x[40 + k] = 128 * (age(b, k) - age(a, k));
+         }
+-        x[44..].copy_from_slice(
++        x[44..52].copy_from_slice(
+             &[
+                 age(t, 0) - age(o, 0),
+@@ -184,4 +206,28 @@
+             }
+         }
++        let mut edges = [0u32; N];
++        if rank {
++            for &symbol in &self.order[self.lo..mid] {
++                let s = usize::from(symbol);
++                for (j, row) in edges.chunks_exact_mut(4).enumerate() {
++                    let src = self.order[j] as usize;
++                    let ab = self.pairs[256 * src + s];
++                    let ba = self.pairs[256 * s + src];
++                    row[0] += ab[0];
++                    row[1] += ba[0];
++                    row[2] += ab[2];
++                    row[3] += ba[2];
++                }
++            }
++            {
++                let (mut l, mut r) = (0, 0);
++                for (j, &count) in edges.iter().enumerate() {
++                    let rate = |c| 1 + ((u64::from(c) * self.scale[j]) >> 32);
++                    l += rate(count);
++                    r += rate(self.live[j] - count);
++                }
++                x[52] = log[(4096 * l / (l + r)) as usize] / 2;
++            }
++        }
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
+@@ -197,4 +243,7 @@
+         if bit {
+             self.lo = mid;
++            for (v, c) in self.live.iter_mut().zip(edges) {
++                *v -= c;
++            }
+             for (n, v) in self.remaining.iter_mut().zip(left) {
+                 *n -= v;
+@@ -202,4 +251,5 @@
+         } else {
+             self.hi = mid;
++            self.live = edges;
+             self.remaining = left;
+         }
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1930,13 +1930,25 @@
+             (
+                 Profile::RankMass,
+-                &[
+-                    248, 242, 204, 152, 18, 150, 62, 3, 149, 21, 252, 252, 233, 226, 139, 129,
+-                ][..],
++                if cfg!(three) {
++                    &[
++                        248, 242, 204, 152, 18, 150, 65, 254, 136, 248, 233, 176, 172, 51, 225, 129,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
++                    ][..]
++                },
+             ),
+             (
+                 Profile::RankSwitch,
+-                &[
+-                    248, 242, 205, 179, 129, 5, 64, 75, 113, 242, 230, 187, 187, 167, 169, 175, 128,
+-                ][..],
++                if cfg!(three) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 48, 113, 107, 165, 156, 77, 85, 138, 0,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 8, 8, 229, 20, 210, 99, 134, 156, 128,
++                    ][..]
++                },
+             ),
+         ] {
