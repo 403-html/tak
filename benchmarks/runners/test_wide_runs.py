@@ -100,16 +100,32 @@ class WideRuns(unittest.TestCase):
         wide.wide_encode(*self.tools, self.src, self.art, self.root, b"DH01")
         original = self.art.read_bytes()
         for workers in (1, 2):
+            with tempfile.TemporaryDirectory() as tmp:
+                scratch = Path(tmp)
+                self.art.unlink()
+                with patch.dict(os.environ, TAK_WIDE_SPLIT="0"):
+                    wide.wide_encode(*self.tools, self.src, self.art, scratch, b"DH01")
+                self.assertEqual(self.art.read_bytes(), original)
+                self.art.unlink()
+                wide.wide_encode(*self.tools, self.src, self.art, scratch, b"DH01", workers)
+                self.assertEqual(self.src.read_bytes(), data)
+                self.assertEqual(self.art.read_bytes(), original)
             wide.wide_decode(*self.tools, self.art, self.out, self.root,
                              len(data), workers=workers)
             self.assertEqual(self.out.read_bytes(), data)
             self.assertEqual(self.art.read_bytes(), original)
             self.out.unlink()
+        self.out.write_bytes(b"existing")
+        with self.assertRaises(FileExistsError):
+            self.decode(len(data))
+        self.assertEqual(self.out.read_bytes(), b"existing")
+        self.out.unlink()
         # One entry, one nested header. Shorten the first code to one byte.
         start = 24 + wide.base.HEADER.size + wide.INFO.size
         first, = wide.SIZE.unpack_from(original, start)
         short = original[:start] + wide.SIZE.pack(1) + original[start + 4:start + 5]
-        for damaged in (original[:-1], original + b"x",
+        bad_crc = original[:12] + bytes([original[12] ^ 1]) + original[13:]
+        for damaged in (original[:-1], original + b"x", bad_crc,
                         short + original[start + 4 + first:]):
             self.art.write_bytes(damaged)
             with tempfile.TemporaryDirectory() as tmp:
@@ -128,9 +144,33 @@ class WideRuns(unittest.TestCase):
         for ranges in (b"", b"x", wide.INFO.pack(0, 0), wide.INFO.pack(1, n),
                        wide.INFO.pack(0, n - 1), wide.INFO.pack(0, n) * 2):
             plan.write_bytes(ranges)
-            proc = subprocess.run([self.tools[0], "token-join", self.art, self.out,
-                                   plan, "768", str(n), str(crc)], stdout=subprocess.DEVNULL)
-            self.assertNotEqual(proc.returncode, 0)
+            for mode in ("token-join", "token-inplace"):
+                proc = subprocess.run([self.tools[0], mode, self.art, self.out,
+                                       plan, "768", str(n), str(crc)], stdout=subprocess.DEVNULL)
+                self.assertNotEqual(proc.returncode, 0)
+
+    def test_overlapping_move(self):
+        # The second half moves right by one byte across several copy buffers.
+        raw = bytes(range(1, 255)) * 1024 + b"!"
+        n = len(raw)
+        body = raw[1:] + raw[:1]
+        plan = self.root / "ranges"
+        self.art.write_bytes(b"DH01" + n.to_bytes(8, "little")
+                             + wide.SIZE.pack(zlib.crc32(raw)) + b"\x01\x00\x02ab")
+        args = [self.tools[0], "token-inplace", self.art, self.out,
+                plan, str(n), str(n), str(zlib.crc32(raw))]
+        self.out.write_bytes(body)
+        for offset in (0, n, 2**32 - 1):
+            plan.write_bytes(wide.INFO.pack(offset, 1) + wide.INFO.pack(0, n - 1))
+            self.assertNotEqual(subprocess.run(args).returncode, 0)
+            self.assertEqual(self.out.read_bytes(), body)
+        plan.write_bytes(wide.INFO.pack(n - 1, 1) + wide.INFO.pack(0, n - 1))
+        subprocess.run(args, check=True)
+        self.assertEqual(self.out.read_bytes(), raw)
+        # A code in the prefix would expand into the unread suffix.
+        self.out.write_bytes(body[:-1] + b"\x00")
+        self.assertNotEqual(subprocess.run(args).returncode, 0)
+        self.assertEqual(self.out.stat().st_size, n)
 
     def test_split_inverse(self):
         # More cuts than lanes, unequal fragment lengths and a partial chunk.

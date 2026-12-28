@@ -239,8 +239,10 @@ fn restore(
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [mode, source, target, rest @ ..] = args.as_slice() else {
-        return Err("missing sort arguments".into());
+    let (mode, source, target, rest) = match args.as_slice() {
+        [op, src] if op == "sort-consume" => ("sort", src, None, &args[2..]),
+        [op, src, dst, rest @ ..] => (op.as_str(), src, Some(dst), rest),
+        _ => return Err("missing sort arguments".into()),
     };
     // Only the explicit consume command may overwrite its private work file.
     let input = File::options()
@@ -251,8 +253,13 @@ fn main() -> Result<()> {
     if !(1..=LIMIT).contains(&n) {
         return Err("invalid sort extent".into());
     }
-    let output = File::create_new(target)?;
-    match (mode.as_str(), rest) {
+    // Both forward sorts finish reading before their first write. Open a
+    // separate file description so the write position starts at byte zero.
+    let output = match target {
+        Some(path) => File::create_new(path)?,
+        None => File::options().write(true).open(source)?,
+    };
+    match (mode, rest) {
         (mode @ ("sort" | "packed"), []) if mode == "packed" || n > 900_000_000 => println!(
             "{}",
             packed_sort::sort(BufReader::new(input), n, BufWriter::new(output))?

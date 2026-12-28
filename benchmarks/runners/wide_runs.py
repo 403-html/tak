@@ -248,8 +248,57 @@ def token_encode(runner, sorter, source, target, scratch, workers):
         crc = transfer(src, None, n)
     with target.open("xb") as dst:
         dst.write(header.read_bytes())
+        header.unlink()
         dst.write(base.HEADER.pack(b"RMG1", n))
-        encode_block(runner, sorter, block, ordered, scratch, dst, n, crc, b"RMG1", workers)
+        if split_enabled(n):
+            consume_tokens(runner, sorter, block, scratch, dst, n, crc, workers)
+        else:
+            encode_block(runner, sorter, block, ordered, scratch, dst, n, crc, b"RMG1", workers)
+
+
+def consume_tokens(runner, sorter, block, scratch, dst, n, crc, workers):
+    """RFC 0299. Release sorted suffixes before assembling the stream."""
+    if workers not in (1, 2):
+        raise ValueError("expected one or two workers")
+    primary = int(subprocess.check_output([sorter, "sort-consume", block]))
+    if not 1 <= primary <= n or block.stat().st_size != n:
+        raise ValueError("invalid consumed sort")
+    dst.write(INFO.pack(primary, crc))
+    pending = deque()
+    codes = []
+
+    def finish():
+        proc, start, code, size = pending.popleft()
+        with proc:
+            if proc.wait():
+                raise subprocess.CalledProcessError(proc.returncode, proc.args)
+        if not 1 <= code.stat().st_size <= 2 * size + 8:
+            raise ValueError("invalid encoded extent")
+        # No worker still needs bytes at or above start.
+        os.truncate(block, start)
+        codes.append(code)
+
+    try:
+        for start in reversed(range(0, n, PIECE)):
+            if len(pending) == workers:
+                finish()
+            size = min(n - start, PIECE)
+            code = scratch / f"code-{start}"
+            args = [runner, "encode-rmg-slice", block, str(start), str(size)]
+            with code.open("xb") as out:
+                pending.append((subprocess.Popen(args, stdout=out), start, code, size))
+        while pending:
+            finish()
+    finally:
+        for proc, *_ in pending:
+            with proc:
+                proc.kill()
+    block.unlink()
+    for code in reversed(codes):
+        dst.write(SIZE.pack(code.stat().st_size))
+        with code.open("rb") as tmp:
+            shutil.copyfileobj(tmp, dst)
+        code.unlink()
 
 
 def encode_block(runner, sorter, block, ordered, scratch, dst, n, crc, magic, workers):
@@ -300,14 +349,20 @@ def wide_decode(runner, sorter, source, target, scratch, limit, workers=1):
             if split_enabled(count):
                 if not 1 <= primary <= count:
                     raise ValueError("invalid primary")
-                direct_pieces(runner, src, ordered, count, workers)
+                # Publish only verified bytes, without replacing an existing path.
+                with TemporaryDirectory(dir=target.parent) as work:
+                    staged = Path(work) / "output"
+                    direct_pieces(runner, src, staged, count, workers)
+                    if src.read(1):
+                        raise ValueError("trailing token data")
+                    join_tokens(runner, sorter, source, staged, scratch,
+                                primary, count, crc, size)
+                    os.link(staged, target)
+                return
             else:
                 decode_column(runner, src, ordered, scratch, inner, count, primary, workers)
             if src.read(1):
                 raise ValueError("trailing token data")
-            if split_enabled(count):
-                return join_tokens(runner, sorter, source, ordered, target, scratch,
-                                   primary, count, crc, size)
             restore_column(sorter, block, ordered, scratch, count, primary, crc)
             restored = scratch / "expanded"
             subprocess.run([runner, "token-expand", source, block, restored, str(size)], check=True)
@@ -341,19 +396,11 @@ def split_enabled(n):
     return n > SPLIT_THRESHOLD and os.environ.get("TAK_WIDE_SPLIT") == "1"
 
 
-def join_tokens(runner, sorter, source, ordered, target, scratch, primary, n, crc, size):
-    # Only the private sorted file may be recycled. Never pass the source here.
+def join_tokens(runner, sorter, source, staged, scratch, primary, n, crc, size):
     plan = scratch / "ranges"
-    subprocess.run([sorter, "inverse-consume", ordered, plan, str(primary)], check=True)
-    dst = target.open("xb")
-    try:
-        with dst:
-            subprocess.run([runner, "token-join", source, ordered, plan,
-                            str(size), str(n), str(crc)], stdout=dst, check=True)
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
-    ordered.unlink()
+    subprocess.run([sorter, "inverse-consume", staged, plan, str(primary)], check=True)
+    subprocess.run([runner, "token-inplace", source, staged, plan,
+                    str(size), str(n), str(crc)], check=True)
     plan.unlink()
 
 
