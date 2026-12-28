@@ -31,13 +31,12 @@ file sizes at the cost of slower coding.
 [DH01](research/experiments/2026-12-21-collation.md) saved 203,517 bytes
 on full enwik9 by replacing frequent tokens before sorting. The
 staged trial restored every byte under a 1 GB codec budget.
-[Batch processing](research/experiments/2026-12-25-token-speed.md)
-halved the time spent substituting and expanding tokens on enwik9.
-An optional [interleaved inverse sort](research/experiments/2026-12-27-inverse.md)
-cut that stage from 391 to 189 seconds in one full enwik9 comparison.
-[Reusing the sorted block](research/experiments/2026-12-28-scratch.md)
-reduced peak temporary space for that path from 2.71 GB to 904 MB
-on enwik9, excluding the restored file.
+The optional split path combines [batched expansion](research/experiments/2026-12-25-token-speed.md),
+[interleaved inverse sorting](research/experiments/2026-12-27-inverse.md)
+and [scratch reuse](research/experiments/2026-12-28-scratch.md).
+With [compact rank histories](research/experiments/2026-12-28-rank-storage.md),
+a full enwik9 decode took 662 seconds and used 904 MB of temporary
+space excluding the output.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
