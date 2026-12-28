@@ -6,6 +6,8 @@ use std::collections::BinaryHeap;
 // 256 leaves and (256 - 1) / 3 internal nodes. Child indices below
 // 256 are byte values. Internal nodes follow in construction order.
 const NODES: usize = 85;
+// RFC 0311. The dense build stores a checkpoint every 512 digits.
+const PAGE_WORDS: usize = if cfg!(dense_index) { 16 } else { 6 };
 struct Tree {
     children: [[usize; 4]; NODES],
     sizes: [usize; NODES],
@@ -192,8 +194,8 @@ pub(super) fn inverse(
     }
     input.rewind()?;
     let tree = Tree::new(&freq);
-    if tree.bytes::<6>() <= super::WORK {
-        indexed::<6>(input, out, n, primary, tree, freq, buf, storage)
+    if tree.bytes::<PAGE_WORDS>() <= super::WORK {
+        indexed::<PAGE_WORDS>(input, out, n, primary, tree, freq, buf, storage)
     } else if tree.bytes::<40>() <= super::WORK {
         indexed::<40>(input, out, n, primary, tree, freq, buf, storage)
     } else {
@@ -324,10 +326,26 @@ mod tests {
     use super::*;
     use std::io::Cursor;
     #[test]
+    fn dense_page_ranks_include_only_prior_digits() {
+        let mut page = Page::<16> {
+            before: [0, 31, 1024, 500_000_000],
+            words: [0; 16],
+        };
+        let mut counts = page.before;
+        for i in 0..512 {
+            let digit = (i ^ (i >> 5)) & 3;
+            page.words[i / 32] |= (digit as u64) << (2 * (i % 32));
+            assert_eq!(page.lookup(i), (digit, counts[digit] as usize));
+            counts[digit] += 1;
+        }
+    }
+
+    #[test]
     fn bounded_for_full_uniform_input() {
         let t = Tree::new(&[3_906_250; 256]);
         assert_eq!(t.sizes.iter().sum::<usize>(), 4_000_000_000);
-        assert!(t.bytes::<6>() > 1_050_000_000);
+        assert!(t.bytes::<6>() > t.bytes::<16>());
+        assert!(t.bytes::<16>() > 1_050_000_000);
         assert!(!fits(&[3_906_250; 256]));
         assert!(fits(&[3_515_625; 256]));
     }
@@ -353,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn both_page_sizes_restore_skew_and_full_alphabet() {
+    fn all_page_sizes_restore_skew_and_full_alphabet() {
         for data in [
             vec![0; 401],
             (0..40000u32)
@@ -364,6 +382,7 @@ mod tests {
             let mut sorted = Vec::new();
             let primary = super::super::sort(&data, &mut sorted).unwrap();
             check::<6>(&data, &sorted, primary);
+            check::<16>(&data, &sorted, primary);
             check::<40>(&data, &sorted, primary);
             let mut restored = Cursor::new(Vec::new());
             inverse(

@@ -1,0 +1,61 @@
+--- a/benchmarks/runners/run_mix.rs
++++ b/benchmarks/runners/run_mix.rs
+@@ -58,4 +58,5 @@
+ const N: usize = 20;
+ struct Mix {
++    owners: Vec<u64>,
+     odds: Vec<i16>,
+     mass: Option<Box<RankMass>>,
+@@ -126,5 +127,10 @@
+             history: 0,
+             split: [0; 3],
+-            counts: vec![[0; 2]; 1 << 20],
++            owners: if cfg!(exact) {
++                vec![u64::MAX; 1 << 20]
++            } else {
++                Vec::new()
++            },
++            counts: vec![[0; 2]; if cfg!(wide) { 1 << 22 } else { 1 << 20 }],
+             weights: vec![w; 32],
+             log,
+@@ -187,11 +193,23 @@
+         x[1] = 256;
+         // Hash collisions share counts. Read all predictors before updating any.
+-        let mut idx = [0; K];
++        let mut idx = [(0, 0); K];
+         for (i, key) in keys.into_iter().enumerate() {
+-            let a =
+-                ((tag * K.next_power_of_two() + i) as u32).wrapping_mul(0x9e3779b9) ^ (key as u32);
+-            let j = (a.wrapping_mul(0x85ebca6b) >> 12) as usize;
+-            idx[i] = j;
+-            let k = u16::from_le_bytes(self.counts[j]);
++            let id = tag * K.next_power_of_two() + i;
++            let hash = ((id as u32).wrapping_mul(0x9e3779b9) ^ (key as u32))
++                .wrapping_mul(0x85ebca6b) as usize;
++            let j = if cfg!(wide) {
++                hash >> 10
++            } else if cfg!(banks) {
++                (hash >> 13) + (usize::from(matches!(i, 2 | 5 | 6 | 7 | 9 | 14 | 15)) << 19)
++            } else {
++                hash >> 12
++            };
++            let owner = ((id as u64) << 32) | key as u64;
++            idx[i] = (j, owner);
++            let k = if cfg!(exact) && self.owners[j] != owner {
++                0
++            } else {
++                u16::from_le_bytes(self.counts[j])
++            };
+             x[i + 2] = i32::from(self.odds[k as usize]);
+         }
+@@ -204,5 +222,9 @@
+             logistic(raw, expected, x, &mut self.weights[group], &self.inv)
+         };
+-        for j in idx {
++        for (j, owner) in idx {
++            if cfg!(exact) && self.owners[j] != owner {
++                self.owners[j] = owner;
++                self.counts[j] = [0; 2];
++            }
+             let row = &mut self.counts[j];
+             let i = usize::from(bit);
