@@ -1,0 +1,22 @@
+--- a/benchmarks/runners/run_mix.rs
++++ b/benchmarks/runners/run_mix.rs
+@@ -180,6 +180,17 @@
+         let mut idx = [0; K];
+         for (i, key) in keys.into_iter().enumerate() {
+-            let a =
+-                ((tag * K.next_power_of_two() + i) as u32).wrapping_mul(0x9e3779b9) ^ (key as u32);
++            let hash_tag =
++                if (256..512).contains(&tag) && self.mass.is_some() && (!cfg!(partial) || i < 10) {
++                    let d = self.split[2];
++                    if cfg!(depth) {
++                        256 + d
++                    } else {
++                        256 + (((2 * (tag - 256) + 1) << d) & 255)
++                    }
++                } else {
++                    tag
++                };
++            let a = ((hash_tag * K.next_power_of_two() + i) as u32).wrapping_mul(0x9e3779b9)
++                ^ (key as u32);
+             let j = (a.wrapping_mul(0x85ebca6b) >> 12) as usize;
+             idx[i] = j;

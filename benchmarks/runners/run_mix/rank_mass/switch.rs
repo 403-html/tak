@@ -9,6 +9,8 @@ struct Lane {
     outer: u64,
 }
 pub(super) struct Switch {
+    #[cfg(decision_cost)]
+    costs: Vec<[u32; 4097]>,
     #[cfg(expert_envelope)]
     tally: [[u64; 4097]; 3],
     lanes: Vec<Lane>,
@@ -35,6 +37,8 @@ impl Switch {
         let mut row = [0; EXTENDED];
         row[0] = 65536;
         Self {
+            #[cfg(decision_cost)]
+            costs: vec![[0; 4097]; 32],
             #[cfg(expert_envelope)]
             tally: [[0; 4097]; 3],
             lanes: (0..32)
@@ -85,6 +89,12 @@ impl Switch {
         let pair = mix(lane.inner, general, plain);
         let p = mix(lane.outer, pair, specialized);
         let bit = raw.bit(&mut { p }, expected);
+        #[cfg(decision_cost)]
+        {
+            // RFC 0304. Count only the final probability of the decoded outcome.
+            let mass = if bit { 4096 - p } else { p };
+            self.costs[group][usize::from(mass)] += 1;
+        }
         // RFC 0275. Only inspect the outcome after the real coder commits it.
         #[cfg(expert_envelope)]
         {
@@ -108,9 +118,10 @@ impl Switch {
 
 // Report ideal costs for the actual predictor, the better outer branch,
 // and the best individual expert. Only the first predictor is causal.
-#[cfg(expert_envelope)]
+#[cfg(any(expert_envelope, decision_cost))]
 impl Drop for Switch {
     fn drop(&mut self) {
+        #[cfg(expert_envelope)]
         for row in &self.tally {
             assert_eq!(row[0], 0);
             let bits: f64 = row
@@ -120,6 +131,22 @@ impl Drop for Switch {
                 .map(|(i, &n)| n as f64 * (12.0 - (i as f64).log2()))
                 .sum();
             eprintln!("{} {:.7}", row.iter().sum::<u64>(), bits);
+        }
+        #[cfg(decision_cost)]
+        for (group, row) in self.costs.iter().enumerate() {
+            assert_eq!(row[0], 0);
+            let bits: f64 = row
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(i, &n)| f64::from(n) * (12.0 - (i as f64).log2()))
+                .sum();
+            eprintln!(
+                "{} {} {:.8}",
+                group,
+                row.iter().map(|&x| u64::from(x)).sum::<u64>(),
+                bits
+            );
         }
     }
 }
