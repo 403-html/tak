@@ -1,0 +1,27 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -179,7 +179,22 @@
+         let left = if rank { self.left(mid) } else { [0; 20] };
+         if rank {
++            const RECIP: [u64; 4096] = {
++                let mut r = [0; 4096];
++                let mut d = 1;
++                while d < 4096 {
++                    r[d] = (1u64 << 40).div_ceil(d as u64);
++                    d += 1;
++                }
++                r
++            };
+             for i in 0..20 {
+-                let odds = (4096 * u64::from(left[i]) + 2048) / (u64::from(self.remaining[i]) + 1);
+-                x[i + 20] = log[odds as usize] / 2;
++                let n = 4096 * u64::from(left[i]) + 2048;
++                let d = u64::from(self.remaining[i]) + 1;
++                let q = if d < 4096 {
++                    n * RECIP[d as usize] >> 40
++                } else {
++                    n / d
++                };
++                x[i + 20] = log[q as usize] / 2;
+             }
+         }

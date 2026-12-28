@@ -37,7 +37,9 @@ at 904.14 MB during compression and 1,000.28 MB during decompression
 in sampled file lengths, excluding the existing source. The destination needs hard links.
 [Precomputed odds](research/experiments/2026-12-28-decisions.md)
 reduced median decode time by 5.8% on 23 small DH01 inputs.
-One full enwik9 decode took 657 seconds with the same archive.
+An [optional inverse index](research/experiments/2026-12-28-density.md)
+reduced peak child memory on full enwik9 from 848 to 716 MB.
+The default decoded faster in that trial (642 versus 717 seconds).
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.

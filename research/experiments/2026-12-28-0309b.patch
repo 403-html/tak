@@ -1,0 +1,17 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -179,7 +179,12 @@
+         let left = if rank { self.left(mid) } else { [0; 20] };
+         if rank {
++            let mut indices = [0i32; 20];
+             for i in 0..20 {
+-                let odds = (4096 * u64::from(left[i]) + 2048) / (u64::from(self.remaining[i]) + 1);
+-                x[i + 20] = log[odds as usize] / 2;
++                let n = 4096.0 * f64::from(left[i]) + 2048.0;
++                let d = f64::from(self.remaining[i]) + 1.0;
++                indices[i] = (n / d) as i32;
++            }
++            for i in 0..20 {
++                x[i + 20] = log[indices[i] as usize] / 2;
+             }
+         }

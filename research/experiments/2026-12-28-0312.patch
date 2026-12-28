@@ -1,0 +1,78 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -6,5 +6,6 @@
+ const WINDOWS: [usize; 8] = [4, 16, 64, 256, 1024, 4096, 16384, 65536];
+ const MASK: usize = 65535;
+-const WIDTH: usize = 52;
++const EXTRA: usize = if cfg!(both) { 8 } else { 4 };
++const WIDTH: usize = 52 + EXTRA;
+ // RFC 0297. Four histories have byte keys, four add a four-bit suffix.
+ const ROWS: usize = 4 * 256 + 4 * 4096;
+@@ -32,5 +33,5 @@
+     lo: usize,
+     hi: usize,
+-    remaining: [u32; 20],
++    remaining: [u32; 20 + EXTRA],
+ }
+
+@@ -54,5 +55,5 @@
+             lo: 1,
+             hi: 256,
+-            remaining: [0; 20],
++            remaining: [0; 20 + EXTRA],
+         }
+     }
+@@ -110,4 +111,11 @@
+         self.hi = 256;
+         self.remaining[8..12].copy_from_slice(&self.pair_total[s]);
++        for j in 0..EXTRA / 4 {
++            let older = self.order[if cfg!(third) { 2 } else { 1 + j }] as usize;
++            for k in 0..4 {
++                self.remaining[20 + 4 * j + k] =
++                    self.pair_total[older][k] - self.pairs[256 * older + s][k];
++            }
++        }
+         for (i, n) in WINDOWS.into_iter().enumerate() {
+             self.remaining[i] = n.min(self.runs) as u32 - self.freq[s][i];
+@@ -117,6 +125,6 @@
+     }
+
+-    fn left(&self, mid: usize) -> [u32; 20] {
+-        let mut result = [0; 20];
++    fn left(&self, mid: usize) -> [u32; 20 + EXTRA] {
++        let mut result = [0; 20 + EXTRA];
+         let f = self.order[0] as usize;
+         for &symbol in &self.order[self.lo..mid] {
+@@ -128,4 +136,8 @@
+             for i in 0..4 {
+                 result[8 + i] += self.pairs[256 * f + s][i];
++                for j in 0..EXTRA / 4 {
++                    let older = self.order[if cfg!(third) { 2 } else { 1 + j }] as usize;
++                    result[20 + 4 * j + i] += self.pairs[256 * older + s][i];
++                }
+             }
+         }
+@@ -151,5 +163,5 @@
+             x[40 + k] = 128 * (age(b, k) - age(a, k));
+         }
+-        x[44..].copy_from_slice(
++        x[44..52].copy_from_slice(
+             &[
+                 age(t, 0) - age(o, 0),
+@@ -177,9 +189,13 @@
+             (self.lo + self.hi) / 2
+         };
+-        let left = if rank { self.left(mid) } else { [0; 20] };
++        let left = if rank {
++            self.left(mid)
++        } else {
++            [0; 20 + EXTRA]
++        };
+         if rank {
+-            for i in 0..20 {
++            for i in 0..20 + EXTRA {
+                 let odds = (4096 * u64::from(left[i]) + 2048) / (u64::from(self.remaining[i]) + 1);
+-                x[i + 20] = log[odds as usize] / 2;
++                x[if i < 20 { i + 20 } else { i + 32 }] = log[odds as usize] / 2;
+             }
+         }
