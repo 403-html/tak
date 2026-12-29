@@ -47,6 +47,8 @@ It compressed enwik9 to **161,154,235 bytes**, saving 35,216 bytes
 over [Dg58](research/experiments/2026-12-29-history.md#3-full-enwik9).
 It encoded at 0.713 MB/s and restored every byte at 1.293 MB/s
 within the 1 GB budget. Decoding took 6.2% longer in this trial.
+A [follow-up](research/experiments/2026-12-29-budget.md) cut the suffix
+tables from 4.5 to 2.44 MiB per model on smaller samples.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
