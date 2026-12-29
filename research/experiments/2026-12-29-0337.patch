@@ -1,0 +1,57 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1938,13 +1938,18 @@
+                 if cfg!(matrix) {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
++                        248, 242, 205, 180, 27, 84, 64, 213, 141, 126, 196, 70, 100, 201, 170, 141,
+                     ][..]
+-                } else if cfg!(posterior_short) {
++                } else if cfg!(gradient) {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
++                        248, 242, 205, 180, 27, 101, 2, 249, 170, 221, 101, 27, 220, 126, 210, 111,
++                    ][..]
++                } else if cfg!(pooled) {
++                    &[
++                        248, 242, 202, 101, 101, 71, 67, 45, 121, 229, 205, 107, 199, 170, 37, 24,
+                     ][..]
+                 } else {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 174,
++                        248, 242, 202, 114, 13, 212, 237, 142, 250, 197, 195, 34, 239, 101, 245,
++                        120,
+                     ][..]
+                 },
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -6,4 +6,5 @@
+     general: [i32; EXTENDED],
+     by_geometry: [[i32; EXTENDED]; 16],
++    bias: [u64; 16],
+     inner: u64,
+     outer: u64,
+@@ -48,4 +49,5 @@
+                     general: row,
+                     by_geometry: [row; 16],
++                    bias: [32768; 16],
+                     inner: 32768,
+                     outer: 32768,
+@@ -99,5 +101,16 @@
+         let pair = mix(h, general, plain);
+         let p = mix(k, pair, specialized);
+-        let bit = raw.bit(&mut { p }, expected);
++        let state = &mut lane.bias[if cfg!(pooled) || cfg!(shared) { 0 } else { g }];
++        let d = (u32::from(p) * (4096 - u32::from(p)) / 16384) as u16;
++        let (plus, minus) = (p + d, p - d);
++        let adjusted = mix(*state, plus, minus);
++        let bit = raw.bit(&mut { adjusted }, expected);
++        *state = if cfg!(matrix) || cfg!(pooled) {
++            posterior(*state, plus, minus, bit)
++        } else {
++            let target = if bit { 0 } else { 4096 };
++            (*state as i64 + (target - i64::from(adjusted)) * i64::from(2 * d) / 256)
++                .clamp(16, 65520) as u64
++        };
+         #[cfg(decision_cost)]
+         {
