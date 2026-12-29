@@ -1,0 +1,182 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1950,24 +1950,9 @@
+                 ][..]
+             }),
+-            (
+-                Profile::RankSwitch,
+-                if cfg!(persist) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
+-                    ][..]
+-                } else if cfg!(rare) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 154,
+-                    ][..]
+-                } else if cfg!(joint) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 152,
+-                    ][..]
+-                } else {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 30,
+-                    ][..]
+-                },
+-            ),
++            (Profile::RankSwitch, {
++                &[
++                    248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
++                ][..]
++            }),
+         ] {
+             assert_eq!(decode(payload, input.len(), profile).unwrap(), input);
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -15,8 +15,8 @@
+     mask: u8,
+ }
+-const TAG: u32 = (1 << 26) - 1;
++const TAG: u32 = (1 << 27) - 1;
+ fn tag(key: u64, k: usize) -> u32 {
+     if k < 2 {
+-        (key as u32).wrapping_mul(0x9e3779b9) & 65535
++        (key as u32).wrapping_mul(0x9e3779b9) & 131071
+     } else {
+         key as u32 & TAG
+@@ -28,5 +28,5 @@
+     }
+     fn n(self) -> u8 {
+-        (self.word() >> 26) as u8
++        (self.word() >> 27) as u8
+     }
+ }
+@@ -39,7 +39,7 @@
+         if cfg!(aligned) { 16 } else { 13 }
+     );
+-    for i in 1u64..(1 << 14) {
+-        let high = (i << 26).wrapping_mul(0x9e3779b97f4a7c15) >> 48;
+-        assert!(high != 0 && high != 65535);
++    for i in 1u64..(1 << 13) {
++        let high = (i << 27).wrapping_mul(0x9e3779b97f4a7c15) >> 49;
++        assert!(high != 0 && high != 32767);
+     }
+ }
+@@ -85,4 +85,8 @@
+     history: u64,
+     flags: u8,
++    #[cfg(shadow)]
++    other: Vec<Entry>,
++    #[cfg(shadow)]
++    hits: [u64; 4],
+     table: Vec<Entry>,
+     candidates: [[u8; 8]; 3],
+@@ -118,4 +122,8 @@
+             history: 0,
+             flags: 0,
++            #[cfg(shadow)]
++            other: vec![Entry::default(); 65536],
++            #[cfg(shadow)]
++            hits: [0; 4],
+             table: vec![Entry::default(); 3 * 65536],
+             candidates: [[0; 8]; 3],
+@@ -204,16 +212,23 @@
+             if self.runs >= depth(k) {
+                 let key = context(self.history, self.flags, k);
+-                let e = &mut self.table[slot(key, k)];
+-                let id = tag(key, k);
+-                let count = if e.word() & TAG == id {
+-                    (e.n() + 1).min(8)
+-                } else {
+-                    1
+-                };
+-                e.tag_count = (id | (u32::from(count) << 26)).to_le_bytes();
+-                e.next.rotate_right(1);
+-                e.next[0] = symbol;
+-
+-                e.mask = (e.mask << 1) | u8::from(len == 1);
++                record(
++                    &mut self.table,
++                    slot(key, k),
++                    tag(key, k),
++                    paired(k),
++                    symbol,
++                    len,
++                );
++                #[cfg(shadow)]
++                if k == 2 {
++                    record(
++                        &mut self.other,
++                        slot(key, k) & MASK,
++                        tag(key, k),
++                        true,
++                        symbol,
++                        len,
++                    );
++                }
+             }
+         }
+@@ -251,5 +266,12 @@
+             if self.runs >= depth(k) {
+                 let key = context(self.history, self.flags, k);
+-                let e = &self.table[slot(key, k)];
++                let e = find(&self.table, slot(key, k), tag(key, k), paired(k));
++                #[cfg(shadow)]
++                if k == 2 {
++                    let alt = find(&self.other, slot(key, k) & MASK, tag(key, k), true);
++                    let valid =
++                        |v: &Entry| usize::from(v.n() != 0 && v.word() & TAG == tag(key, k));
++                    self.hits[valid(e) + 2 * valid(alt)] += 1;
++                }
+                 if e.word() & TAG == tag(key, k) {
+                     self.recent[k] = *e;
+@@ -503,2 +525,50 @@
+     }
+ }
++
++fn paired(k: usize) -> bool {
++    cfg!(allbanks) || cfg!(deep) && k == 2
++}
++fn find(t: &[Entry], i: usize, id: u32, pair: bool) -> &Entry {
++    if !pair {
++        return &t[i];
++    }
++    let j = i & !1;
++    if t[j].word() & TAG == id {
++        &t[j]
++    } else {
++        &t[j + 1]
++    }
++}
++fn record(t: &mut [Entry], i: usize, id: u32, pair: bool, symbol: u8, len: usize) {
++    let j = if pair { i & !1 } else { i };
++    if pair && (t[j].n() == 0 || t[j].word() & TAG != id) {
++        t.swap(j, j + 1);
++    }
++    let e = &mut t[j];
++    let count = if e.word() & TAG == id {
++        (e.n() + 1).min(8)
++    } else {
++        1
++    };
++    e.tag_count = (id | (u32::from(count) << 27)).to_le_bytes();
++    e.next.rotate_right(1);
++    e.next[0] = symbol;
++    e.mask = (e.mask << 1) | u8::from(len == 1);
++}
++#[cfg(shadow)]
++impl Drop for RankMass {
++    fn drop(&mut self) {
++        let [a, b, c, d] = self.hits;
++        eprintln!("hits {a} {b} {c} {d}");
++    }
++}
++#[test]
++fn promotion_replaces_only_the_older_slot() {
++    let mut t = [Entry::default(); 2];
++    for id in [0, 1, 0, 2] {
++        record(&mut t, 1, id, true, id as u8, 1)
++    }
++    assert_eq!(t[0].word() & TAG, 2);
++    assert_eq!(t[1].word() & TAG, 0);
++    assert_eq!(find(&t, 0, 0, true).n(), 2);
++}
