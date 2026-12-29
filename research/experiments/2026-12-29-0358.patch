@@ -1,0 +1,175 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1920,4 +1920,21 @@
+     #[test]
+     fn interval_correction_vectors() {
++        let mut data = Vec::new();
++        for j in 0..96 {
++            for b in 0..17u8 {
++                let n = if b == 10 {
++                    1 + (j % 17)
++                } else {
++                    1 + usize::from(b % 4)
++                };
++                data.extend(std::iter::repeat_n(b, n));
++            }
++        }
++        let bytes = encode(&data, Profile::RankSwitch, None).unwrap();
++        assert_eq!(
++            decode(&bytes, data.len(), Profile::RankSwitch).unwrap(),
++            data
++        );
++        assert!(decode(&bytes[..1], data.len(), Profile::RankSwitch).is_err());
+         let input = b"abracadabra! abracadabra!";
+         for (profile, payload) in [
+@@ -1933,9 +1950,24 @@
+                 ][..]
+             }),
+-            (Profile::RankSwitch, {
+-                &[
+-                    248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 151, 128,
+-                ][..]
+-            }),
++            (
++                Profile::RankSwitch,
++                if cfg!(magnitude) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 156,
++                    ][..]
++                } else if cfg!(path) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 156,
++                    ][..]
++                } else if cfg!(linear) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 31, 128,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 161,
++                    ][..]
++                },
++            ),
+         ] {
+             assert_eq!(decode(payload, input.len(), profile).unwrap(), input);
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -57,4 +57,7 @@
+     flags: u8,
+     table: Vec<Entry>,
++    lengths: Vec<u32>,
++    copy_len: u32,
++    bits: u32,
+     candidates: [[u8; 8]; 3],
+     recent: [Entry; 3],
+@@ -89,4 +92,7 @@
+             history: 0,
+             flags: 0,
++            lengths: vec![0; 65536],
++            copy_len: 0,
++            bits: 0,
+             table: vec![Entry::default(); 3 * 65536],
+             candidates: [[0; 8]; 3],
+@@ -180,4 +186,7 @@
+                     e.n = 0;
+                 }
++                if k == 2 {
++                    self.lengths[slot(key, k) & MASK] = len as u32;
++                }
+                 e.next.rotate_right(1);
+                 e.next[0] = symbol;
+@@ -229,4 +238,6 @@
+             }
+         }
++        self.copy_len = 0;
++        self.bits = 0;
+         self.lo = 1;
+         self.hi = 256;
+@@ -355,5 +366,29 @@
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
++            model.copy_bit = if self.recent[2].n == 0 {
++                None
++            } else if rank {
++                let r = usize::from(self.candidates[2][0]);
++                (self.lo <= r && r < self.hi).then_some(r >= mid)
++            } else {
++                if tag == 512 && usize::from(self.recent[2].next[0]) == f {
++                    self.copy_len = self.lengths[slot(self.recent[2].key, 2) & MASK];
++                    self.bits = self.copy_len.ilog2();
++                }
++                if self.copy_len == 0 {
++                    None
++                } else if tag < 768 {
++                    Some(tag - 512 < self.bits as usize)
++                } else if !cfg!(magnitude) && self.bits != 0 {
++                    self.bits -= 1;
++                    Some((self.copy_len >> self.bits) & 1 != 0)
++                } else {
++                    None
++                }
++            };
+             let bit = model.code(raw, expected, site, [a, b], group, &x, q, inv);
++            if tag >= 512 && model.copy_bit.is_some_and(|v| v != bit) {
++                self.copy_len = 0;
++            }
+             train(&mut self.weights[group], &x, q, bit);
+             bit
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -12,4 +12,6 @@
+ }
+ pub(super) struct Switch {
++    pub(super) copy_bit: Option<bool>,
++    hot: u64,
+     #[cfg(decision_cost)]
+     costs: Vec<[u32; 4097]>,
+@@ -40,4 +42,6 @@
+         row[0] = 65536;
+         Self {
++            copy_bit: None,
++            hot: 64,
+             #[cfg(decision_cost)]
+             costs: vec![[0; 4097]; 32],
+@@ -59,4 +63,9 @@
+
+     pub(super) fn observe(&mut self, s: usize, len: usize) {
++        self.hot = if cfg!(reset) {
++            64
++        } else {
++            16 + (49136 * self.hot >> 16)
++        };
+         let v = len as u64 + 1;
+         let k = v.ilog2();
+@@ -99,9 +108,29 @@
+         let pair = mix(h, general, plain);
+         let p = mix(k, pair, specialized);
+-        let bit = raw.bit(&mut { p }, expected);
++        let emission = self.copy_bit.map(|v| if v { 16u16 } else { 4080 });
++        let coded = emission.map_or(p, |a| mix(self.hot, a, p));
++        let bit = raw.bit(&mut { coded }, expected);
++        if let Some(a) = emission {
++            self.hot = if cfg!(linear) {
++                let y = if bit { 0 } else { 4096 };
++                (self.hot as i64 + (y - i64::from(coded)) * (i64::from(a) - i64::from(p)) / 256)
++                    .clamp(16, 65520) as u64
++            } else {
++                let obs = |v: u16| {
++                    if bit {
++                        4096 - u64::from(v)
++                    } else {
++                        u64::from(v)
++                    }
++                };
++                let l = self.hot * obs(a);
++                let r = (65536 - self.hot) * obs(p);
++                65536 * l / (l + r)
++            };
++        }
+         #[cfg(decision_cost)]
+         {
+             // RFC 0304. Count only the final probability of the decoded outcome.
+-            let mass = if bit { 4096 - p } else { p };
++            let mass = if bit { 4096 - coded } else { coded };
+             self.costs[group][usize::from(mass)] += 1;
+         }

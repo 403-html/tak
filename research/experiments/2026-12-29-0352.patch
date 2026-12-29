@@ -1,0 +1,159 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1920,4 +1920,21 @@
+     #[test]
+     fn interval_correction_vectors() {
++        let mut data = Vec::new();
++        for j in 0..96 {
++            for b in 0..17u8 {
++                let n = if b == 10 {
++                    1 + (j % 17)
++                } else {
++                    1 + usize::from(b % 4)
++                };
++                data.extend(std::iter::repeat_n(b, n));
++            }
++        }
++        let bytes = encode(&data, Profile::RankSwitch, None).unwrap();
++        assert_eq!(
++            decode(&bytes, data.len(), Profile::RankSwitch).unwrap(),
++            data
++        );
++        assert!(decode(&bytes[..1], data.len(), Profile::RankSwitch).is_err());
+         let input = b"abracadabra! abracadabra!";
+         for (profile, payload) in [
+@@ -1933,9 +1950,24 @@
+                 ][..]
+             }),
+-            (Profile::RankSwitch, {
+-                &[
+-                    248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 151, 128,
+-                ][..]
+-            }),
++            (
++                Profile::RankSwitch,
++                if cfg!(omit) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 151, 128,
++                    ][..]
++                } else if cfg!(five) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 174,
++                    ][..]
++                } else if cfg!(upper) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 174, 128,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 151,
++                    ][..]
++                },
++            ),
+         ] {
+             assert_eq!(decode(payload, input.len(), profile).unwrap(), input);
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -7,5 +7,14 @@
+ const MASK: usize = 65535;
+ const N: usize = if cfg!(three) { 12 } else { 16 };
+-const WIDTH: usize = 56;
++const BANKS: usize = if cfg!(omit) {
++    2
++} else if cfg!(five) {
++    1
++} else if cfg!(upper) {
++    3
++} else {
++    6
++};
++const WIDTH: usize = 53 + BANKS;
+ #[derive(Clone, Copy, Default)]
+ struct Entry {
+@@ -16,16 +25,12 @@
+ }
+ fn depth(k: usize) -> usize {
+-    k + 3
+-}
+-fn context(h: u64, b: u8, k: usize) -> u64 {
+-    let d = depth(k);
+-    let m = if cfg!(flags) {
+-        (1 << d) - 1
+-    } else if cfg!(last) {
+-        1
++    if cfg!(five) || cfg!(upper) {
++        k + 5
+     } else {
+-        0
+-    };
+-    (h & (u64::MAX >> (8 * (8 - d)))) | (u64::from(b & m) << (8 * d))
++        k + 3
++    }
++}
++fn context(h: u64, k: usize) -> u64 {
++    h & (u64::MAX >> (8 * (8 - depth(k))))
+ }
+ fn slot(key: u64, k: usize) -> usize {
+@@ -55,8 +60,8 @@
+     ring: Vec<u8>,
+     history: u64,
+-    flags: u8,
++
+     table: Vec<Entry>,
+-    candidates: [[u8; 8]; 3],
+-    recent: [Entry; 3],
++    candidates: [[u8; 8]; BANKS],
++    recent: [Entry; BANKS],
+     runs: usize,
+     freq: [[u32; 8]; 256],
+@@ -88,8 +93,8 @@
+             ring: vec![0; MASK + 1],
+             history: 0,
+-            flags: 0,
+-            table: vec![Entry::default(); 3 * 65536],
+-            candidates: [[0; 8]; 3],
+-            recent: [Entry::default(); 3],
++
++            table: vec![Entry::default(); BANKS * 65536],
++            candidates: [[0; 8]; BANKS],
++            recent: [Entry::default(); BANKS],
+             runs: 0,
+             freq: [[0; 8]; 256],
+@@ -172,7 +177,7 @@
+         self.visits[s].rotate_right(1);
+         self.visits[s][0] = self.runs + 1;
+-        for k in 0..3 {
++        for k in 0..BANKS {
+             if self.runs >= depth(k) {
+-                let key = context(self.history, self.flags, k);
++                let key = context(self.history, k);
+                 let e = &mut self.table[slot(key, k)];
+                 if e.key != key {
+@@ -187,5 +192,5 @@
+             }
+         }
+-        self.flags = (self.flags << 1) | u8::from(len == 1);
++
+         self.history = (self.history << 8) | u64::from(symbol);
+         self.order.copy_within(..rank, 1);
+@@ -215,9 +220,9 @@
+             self.positions[v as usize] = i as u8;
+         }
+-        self.recent = [Entry::default(); 3];
+-        self.candidates = [[0; 8]; 3];
+-        for k in 0..3 {
++        self.recent = [Entry::default(); BANKS];
++        self.candidates = [[0; 8]; BANKS];
++        for k in 0..BANKS {
+             if self.runs >= depth(k) {
+-                let key = context(self.history, self.flags, k);
++                let key = context(self.history, k);
+                 let e = &self.table[slot(key, k)];
+                 if e.key == key {
+@@ -329,5 +334,5 @@
+         }
+         if rank {
+-            for k in 0..3 {
++            for k in 0..BANKS {
+                 let (mut l, mut n) = (0, 0);
+                 for v in self.candidates[k] {
