@@ -40,10 +40,10 @@ reduced median decode time by 5.8% on 23 small DH01 inputs.
 An [optional inverse index](research/experiments/2026-12-28-density.md)
 reduced peak child memory on full enwik9 from 848 to 716 MB.
 The default decoded faster in that trial (642 versus 717 seconds).
-[Four recent symbols](research/experiments/2026-12-28-priors.md#5-full-enwik9)
-helped Df49 save another 105,096 bytes over DH01 on enwik9.
-A [paired decoder trial](research/experiments/2026-12-28-paired.md#3-full-enwik9)
-cut full decode time from 640 to 605 seconds within the 1 GB budget.
+[Dg58](research/experiments/2026-12-29-history.md#3-full-enwik9)
+saved 130,725 bytes over [Df49](research/experiments/2026-12-28-paired.md)
+on enwik9. Its compact decoder restored the file in 729 seconds
+within the 1 GB budget, about 12% slower than the original Df49 run.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.

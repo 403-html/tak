@@ -1,0 +1,139 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -96,4 +96,19 @@
+         // The first observation trains the all-zero initial contexts.
+         for &key in &self.contexts {
++            let cap = if cfg!(tiny) {
++                32
++            } else if cfg!(short) {
++                64
++            } else {
++                128
++            };
++            if (cfg!(posterior_short) || cfg!(gradient_short)) && self.totals[key] == cap {
++                let mut sum = 0;
++                for count in &mut self.conditional[256 * key..256 * key + 256] {
++                    *count >>= 1;
++                    sum += u32::from(*count);
++                }
++                self.totals[key] = sum;
++            }
+             self.conditional[256 * key + s] += 1;
+             self.totals[key] += 1;
+@@ -145,5 +160,5 @@
+             self.remaining[i] = n.min(self.runs) as u32 - self.freq[s][i];
+             let key = self.contexts[i];
+-            self.remaining[12 + i] = self.totals[key] - self.conditional[256 * key + s];
++            self.remaining[12 + i] = self.totals[key] - u32::from(self.conditional[256 * key + s]);
+         }
+     }
+@@ -156,5 +171,5 @@
+             for i in 0..8 {
+                 result[i] += self.freq[s][i];
+-                result[12 + i] += self.conditional[256 * self.contexts[i] + s];
++                result[12 + i] += u32::from(self.conditional[256 * self.contexts[i] + s]);
+             }
+             for i in 0..4 {
+@@ -300,4 +315,15 @@
+             m.observe(rank, m.order[rank], i % 17 + 1);
+             if i % 1024 == 0 || i >= 69999 {
++                for &key in &m.contexts {
++                    let sum: u32 = m.conditional[key * 256..key * 256 + 256]
++                        .iter()
++                        .copied()
++                        .map(u32::from)
++                        .sum();
++                    assert_eq!(sum, m.totals[key]);
++                    if cfg!(gradient_short) || cfg!(posterior_short) {
++                        assert!(sum <= 128);
++                    }
++                }
+                 let src = m.order[0] as usize;
+                 for dst in 0..256 {
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -8,4 +8,6 @@
+     inner: u64,
+     outer: u64,
++    stored: [[u64; 2]; 16],
++    last: usize,
+ }
+ pub(super) struct Switch {
+@@ -48,4 +50,6 @@
+                     inner: 32768,
+                     outer: 32768,
++                    stored: [[32768; 2]; 16],
++                    last: 16,
+                 })
+                 .collect(),
+@@ -87,6 +91,12 @@
+         let general = estimate(&lane.general, &x, inv);
+         let specialized = estimate(local, &x, inv);
+-        let pair = mix(lane.inner, general, plain);
+-        let p = mix(lane.outer, pair, specialized);
++        let mut h = lane.inner;
++        let mut k = lane.outer;
++        if lane.last != g {
++            h = (h + lane.stored[g][0]).div_ceil(2);
++            k = (k + lane.stored[g][1]).div_ceil(2);
++        }
++        let pair = mix(h, general, plain);
++        let p = mix(k, pair, specialized);
+         let bit = raw.bit(&mut { p }, expected);
+         #[cfg(decision_cost)]
+@@ -109,6 +119,17 @@
+             }
+         }
+-        lane.inner = posterior(lane.inner, general, plain, bit);
+-        lane.outer = posterior(lane.outer, pair, specialized, bit);
++        let update = |w: u64, a: u16, b: u16, v: u16| {
++            if cfg!(gradient_short) || cfg!(classical) {
++                let y = if bit { 0 } else { 4096 };
++                (w as i64 + (y - i64::from(v)) * (i64::from(a) - i64::from(b)) / 256)
++                    .clamp(16, 65520) as u64
++            } else {
++                posterior(w, a, b, bit)
++            }
++        };
++        lane.inner = update(h, general, plain, pair);
++        lane.outer = update(k, pair, specialized, p);
++        lane.stored[g] = [lane.inner, lane.outer];
++        lane.last = g;
+         train(&mut lane.general, &x, general, bit);
+         train(local, &x, specialized, bit);
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1930,23 +1930,21 @@
+             (
+                 Profile::RankMass,
+-                if cfg!(three) {
+-                    &[
+-                        248, 242, 204, 152, 18, 150, 65, 254, 136, 248, 233, 176, 172, 51, 225, 129,
+-                    ][..]
+-                } else {
+-                    &[
+-                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
+-                    ][..]
+-                },
++                &[
++                    248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
++                ][..],
+             ),
+             (
+                 Profile::RankSwitch,
+-                if cfg!(three) {
++                if cfg!(matrix) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
++                    ][..]
++                } else if cfg!(posterior_short) {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 48, 113, 107, 165, 156, 77, 85, 138, 0,
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
+                     ][..]
+                 } else {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 8, 8, 229, 20, 210, 99, 134, 156, 128,
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 174,
+                     ][..]
+                 },

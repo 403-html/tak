@@ -1,0 +1,96 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -5,4 +5,11 @@
+
+ const WINDOWS: [usize; 8] = [4, 16, 64, 256, 1024, 4096, 16384, 65536];
++const H: usize = if cfg!(near) {
++    1024
++} else if cfg!(middle) {
++    4096
++} else {
++    16384
++};
+ const MASK: usize = 65535;
+ const N: usize = if cfg!(three) { 12 } else { 16 };
+@@ -23,4 +30,5 @@
+     order: [u8; 256],
+     visits: [[usize; 4]; 256],
++    keys: Vec<[u16; 8]>,
+     ring: Vec<u8>,
+     runs: usize,
+@@ -34,5 +42,5 @@
+     pair_total: [[u32; 4]; 256],
+     contexts: [usize; 8],
+-    conditional: Vec<u32>,
++    conditional: Vec<u16>,
+     totals: Vec<u32>,
+     lo: usize,
+@@ -50,4 +58,5 @@
+             order: std::array::from_fn(|i| i as u8),
+             visits: [[0; 4]; 256],
++            keys: vec![[0; 8]; H],
+             ring: vec![0; MASK + 1],
+             runs: 0,
+@@ -94,4 +103,14 @@
+             }
+         }
++        let slot = self.runs % H;
++        if self.runs >= H {
++            let old = usize::from(self.ring[(self.runs - H) & MASK]);
++            for k in self.keys[slot] {
++                let key = usize::from(k);
++                self.conditional[256 * key + old] -= 1;
++                self.totals[key] -= 1;
++            }
++        }
++        self.keys[slot] = self.contexts.map(|v| v as u16);
+         // The first observation trains the all-zero initial contexts.
+         for &key in &self.contexts {
+@@ -145,5 +164,5 @@
+             self.remaining[i] = n.min(self.runs) as u32 - self.freq[s][i];
+             let key = self.contexts[i];
+-            self.remaining[12 + i] = self.totals[key] - self.conditional[256 * key + s];
++            self.remaining[12 + i] = self.totals[key] - u32::from(self.conditional[256 * key + s]);
+         }
+     }
+@@ -156,5 +175,5 @@
+             for i in 0..8 {
+                 result[i] += self.freq[s][i];
+-                result[12 + i] += self.conditional[256 * self.contexts[i] + s];
++                result[12 + i] += u32::from(self.conditional[256 * self.contexts[i] + s]);
+             }
+             for i in 0..4 {
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1930,25 +1930,13 @@
+             (
+                 Profile::RankMass,
+-                if cfg!(three) {
+-                    &[
+-                        248, 242, 204, 152, 18, 150, 65, 254, 136, 248, 233, 176, 172, 51, 225, 129,
+-                    ][..]
+-                } else {
+-                    &[
+-                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
+-                    ][..]
+-                },
++                &[
++                    248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
++                ][..],
+             ),
+             (
+                 Profile::RankSwitch,
+-                if cfg!(three) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 48, 113, 107, 165, 156, 77, 85, 138, 0,
+-                    ][..]
+-                } else {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 8, 8, 229, 20, 210, 99, 134, 156, 128,
+-                    ][..]
+-                },
++                &[
++                    248, 242, 205, 179, 129, 5, 46, 25, 8, 8, 229, 20, 210, 99, 134, 156, 128,
++                ][..],
+             ),
+         ] {

@@ -1,0 +1,136 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -34,5 +34,5 @@
+     pair_total: [[u32; 4]; 256],
+     contexts: [usize; 8],
+-    conditional: Vec<u32>,
++    conditional: Vec<u8>,
+     totals: Vec<u32>,
+     lo: usize,
+@@ -96,4 +96,19 @@
+         // The first observation trains the all-zero initial contexts.
+         for &key in &self.contexts {
++            let cap = if cfg!(tiny) {
++                32
++            } else if cfg!(short) {
++                64
++            } else {
++                128
++            };
++            if self.totals[key] == cap {
++                let mut sum = 0;
++                for count in &mut self.conditional[256 * key..256 * key + 256] {
++                    *count >>= 1;
++                    sum += u32::from(*count);
++                }
++                self.totals[key] = sum;
++            }
+             self.conditional[256 * key + s] += 1;
+             self.totals[key] += 1;
+@@ -145,5 +160,5 @@
+             self.remaining[i] = n.min(self.runs) as u32 - self.freq[s][i];
+             let key = self.contexts[i];
+-            self.remaining[12 + i] = self.totals[key] - self.conditional[256 * key + s];
++            self.remaining[12 + i] = self.totals[key] - u32::from(self.conditional[256 * key + s]);
+         }
+     }
+@@ -156,5 +171,5 @@
+             for i in 0..8 {
+                 result[i] += self.freq[s][i];
+-                result[12 + i] += self.conditional[256 * self.contexts[i] + s];
++                result[12 + i] += u32::from(self.conditional[256 * self.contexts[i] + s]);
+             }
+             for i in 0..4 {
+--- a/benchmarks/runners/run_mix.rs
++++ b/benchmarks/runners/run_mix.rs
+@@ -115,5 +115,12 @@
+                 .map(|k: usize| {
+                     let (a, b) = (k & 255, k >> 8);
+-                    log[(4096 * a + 1024) / (a + b + 1)] as i16
++                    let (n, d) = if cfg!(weak) {
++                        (1, 8)
++                    } else if cfg!(strong) {
++                        (2, 1)
++                    } else {
++                        (1, 2)
++                    };
++                    log[4096 * (d * a + n) / (d * (a + b) + 2 * n)] as i16
+                 })
+                 .collect(),
+@@ -341,5 +348,12 @@
+                 let key = usize::from(u16::from_le_bytes([a, b]));
+                 let [a, b] = [a, b].map(u32::from);
+-                let idx = (4096 * a + 1024) / (a + b + 1);
++                let h = if cfg!(weak) {
++                    1
++                } else if cfg!(strong) {
++                    16
++                } else {
++                    4
++                };
++                let idx = 4096 * (8 * a + h) / (8 * (a + b) + 2 * h);
+                 assert_eq!(i32::from(model.odds[key]), model.log[idx as usize]);
+             }
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1924,17 +1924,33 @@
+             (
+                 Profile::SplitJoint,
+-                &[
+-                    248, 242, 230, 143, 94, 234, 52, 141, 141, 91, 46, 62, 209, 203, 71, 105, 128,
+-                ][..],
++                if cfg!(equal) {
++                    &[
++                        248, 242, 205, 225, 231, 143, 170, 216, 24, 40, 208, 64, 222, 155, 213,
++                        139, 128,
++                    ][..]
++                } else if cfg!(weak) {
++                    &[
++                        248, 242, 205, 225, 168, 202, 129, 168, 62, 93, 203, 141, 241, 13, 188, 192,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 205, 225, 224, 21, 215, 110, 50, 179, 70, 42, 71, 50, 82, 116, 64,
++                    ][..]
++                },
+             ),
+             (
+                 Profile::RankMass,
+-                if cfg!(three) {
++                if cfg!(equal) {
++                    &[
++                        248, 242, 206, 122, 18, 146, 24, 199, 94, 92, 159, 194, 211, 84, 67, 77,
++                    ][..]
++                } else if cfg!(weak) {
+                     &[
+-                        248, 242, 204, 152, 18, 150, 65, 254, 136, 248, 233, 176, 172, 51, 225, 129,
++                        248, 242, 206, 122, 17, 60, 113, 110, 16, 202, 189, 207, 58, 185, 14, 104,
+                     ][..]
+                 } else {
+                     &[
+-                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
++                        248, 242, 206, 122, 19, 98, 190, 167, 69, 18, 227, 161, 145, 249, 205, 27,
++                        0,
+                     ][..]
+                 },
+@@ -1942,11 +1958,17 @@
+             (
+                 Profile::RankSwitch,
+-                if cfg!(three) {
++                if cfg!(equal) {
++                    &[
++                        248, 242, 206, 167, 150, 202, 104, 100, 87, 100, 135, 228, 106, 14, 240,
++                        20, 0,
++                    ][..]
++                } else if cfg!(weak) {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 48, 113, 107, 165, 156, 77, 85, 138, 0,
++                        248, 242, 206, 167, 149, 77, 7, 196, 137, 187, 31, 226, 130, 246, 46, 227,
+                     ][..]
+                 } else {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 8, 8, 229, 20, 210, 99, 134, 156, 128,
++                        248, 242, 206, 167, 151, 117, 14, 228, 66, 205, 240, 134, 215, 109, 119,
++                        20, 0,
+                     ][..]
+                 },
