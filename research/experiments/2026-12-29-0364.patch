@@ -1,0 +1,77 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -396,4 +396,29 @@
+                 None
+             };
++            model.vote = model.copy_bit.and_then(|newest| {
++                let e = self.recent[2];
++                let (mut count, mut agree) = (0usize, 0usize);
++                for i in 1..usize::from(e.n()) {
++                    let v = if rank {
++                        let r = usize::from(self.candidates[2][i]);
++                        if !(self.lo..self.hi).contains(&r) {
++                            continue;
++                        }
++                        r >= mid
++                    } else {
++                        if usize::from(e.next[i]) != f {
++                            continue;
++                        }
++                        e.mask & (1 << i) == 0
++                    };
++                    count += 1;
++                    agree += usize::from(v == newest);
++                }
++                (2 * agree != count).then_some(
++                    8 * usize::from(!rank)
++                        + 4 * usize::from(2 * agree > count)
++                        + 2 * usize::from(count >= 3),
++                )
++            });
+             let bit = model.code(raw, expected, site, [a, b], group, &x, q, inv);
+             train(&mut self.weights[group], &x, q, bit);
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -13,4 +13,6 @@
+ pub(super) struct Switch {
+     pub(super) copy_bit: Option<bool>,
++    pub(super) vote: Option<usize>,
++    observations: [[f64; 5]; 16],
+     hot: u64,
+     #[cfg(decision_cost)]
+@@ -43,4 +45,6 @@
+         Self {
+             copy_bit: None,
++            vote: None,
++            observations: [[0.; 5]; 16],
+             hot: 64,
+             #[cfg(decision_cost)]
+@@ -113,4 +117,16 @@
+         let coded = emission.map_or(p, |a| mix(self.hot, a, p));
+         let bit = raw.bit(&mut { coded }, expected);
++        if let Some(g) = self.vote {
++            let v = self.copy_bit.unwrap();
++            let p = f64::from(if v { 4096 - coded } else { coded }) / 4096.;
++            let y = f64::from(u8::from(bit == v));
++            let row = &mut self.observations[g + usize::from(self.hot >= 4096)];
++            for (a, b) in
++                row.iter_mut()
++                    .zip([1., y, p, y - (1. + p).log2(), -y - (1. - p / 2.).log2()])
++            {
++                *a += b
++            }
++        }
+         if let Some(a) = emission {
+             self.hot = if cfg!(adaptive) || cfg!(matched) {
+@@ -202,3 +218,11 @@
+         }
+     }
++}
++
++impl Drop for Switch {
++    fn drop(&mut self) {
++        for (i, [n, y, p, up, down]) in self.observations.iter().enumerate() {
++            eprintln!("vote {i} {n} {y} {p} {up} {down}");
++        }
++    }
+ }

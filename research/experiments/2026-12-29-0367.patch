@@ -1,0 +1,148 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1950,24 +1950,9 @@
+                 ][..]
+             }),
+-            (
+-                Profile::RankSwitch,
+-                if cfg!(persist) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
+-                    ][..]
+-                } else if cfg!(rare) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 154,
+-                    ][..]
+-                } else if cfg!(joint) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 152,
+-                    ][..]
+-                } else {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 30,
+-                    ][..]
+-                },
+-            ),
++            (Profile::RankSwitch, {
++                &[
++                    248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
++                ][..]
++            }),
+         ] {
+             assert_eq!(decode(payload, input.len(), profile).unwrap(), input);
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -7,5 +7,5 @@
+ const MASK: usize = 65535;
+ const N: usize = if cfg!(three) { 12 } else { 16 };
+-const WIDTH: usize = 56;
++const WIDTH: usize = 57;
+ #[derive(Clone, Copy, Default)]
+ #[cfg_attr(aligned, repr(align(8)))]
+@@ -85,4 +85,8 @@
+     history: u64,
+     flags: u8,
++    anchor: Option<usize>,
++    positions5: Vec<u32>,
++    singles: Vec<bool>,
++    forecast: Option<(u8, bool)>,
+     table: Vec<Entry>,
+     candidates: [[u8; 8]; 3],
+@@ -118,4 +122,8 @@
+             history: 0,
+             flags: 0,
++            anchor: None,
++            positions5: vec![0; 65536],
++            singles: vec![false; 65536],
++            forecast: None,
+             table: vec![Entry::default(); 3 * 65536],
+             candidates: [[0; 8]; 3],
+@@ -204,4 +212,7 @@
+             if self.runs >= depth(k) {
+                 let key = context(self.history, self.flags, k);
++                if k == 2 {
++                    self.positions5[slot(key, k) & MASK] = self.runs as u32;
++                }
+                 let e = &mut self.table[slot(key, k)];
+                 let id = tag(key, k);
+@@ -228,4 +239,12 @@
+             self.freq[s][i] += 1;
+         }
++        let carry = self
++            .anchor
++            .filter(|&i| {
++                self.ring[i & MASK] == symbol
++                    && (!cfg!(strict) || self.singles[i & MASK] == (len == 1))
++            })
++            .map(|i| i + 1);
++        self.singles[self.runs & MASK] = len == 1;
+         self.ring[self.runs & MASK] = symbol;
+         self.runs += 1;
+@@ -260,4 +279,16 @@
+             }
+         }
++        let e = self.recent[2];
++        self.anchor = carry.or_else(|| {
++            if e.n() == 0 {
++                return None;
++            }
++            let i = self.positions5[slot(context(self.history, self.flags, 2), 2) & MASK] as usize;
++            (self.runs - i <= MASK + 1).then_some(i)
++        });
++        self.forecast = self
++            .anchor
++            .map(|i| (self.ring[i & MASK], self.singles[i & MASK]))
++            .or_else(|| (e.n() != 0).then_some((e.next[0], e.mask & 1 != 0)));
+         self.lo = 1;
+         self.hi = 256;
+@@ -385,15 +416,34 @@
+         }
+         let bit = if let Some(model) = &mut self.switch {
+-            let q = estimate(&self.weights[group], &x, inv);
+-            model.copy_bit = if self.recent[2].n() == 0 {
+-                None
+-            } else if rank {
+-                let r = usize::from(self.candidates[2][0]);
+-                (self.lo <= r && r < self.hi).then_some(r >= mid)
+-            } else if !cfg!(rankonly) && tag == 512 && usize::from(self.recent[2].next[0]) == f {
+-                Some(self.recent[2].mask & 1 == 0)
++            let predict = |forecast: Option<(u8, bool)>| {
++                forecast.and_then(|(s, single)| {
++                    if rank {
++                        let r = usize::from(self.positions[s as usize]);
++                        (self.lo <= r && r < self.hi).then_some(r >= mid)
++                    } else if tag == 512 && f == usize::from(s) {
++                        Some(!single)
++                    } else {
++                        None
++                    }
++                })
++            };
++
++            let e = self.recent[2];
++            let newest = predict((e.n() != 0).then_some((e.next[0], e.mask & 1 != 0)));
++            let sign = |p| match p {
++                Some(false) => 256,
++                Some(true) => -256,
++                None => 0,
++            };
++            let direct = sign(predict(self.forecast));
++            x[56] = if cfg!(zero) {
++                0
++            } else if cfg!(direct) {
++                direct
+             } else {
+-                None
++                direct - sign(newest)
+             };
++            let q = estimate(&self.weights[group], &x, inv);
++            model.copy_bit = newest;
+             let bit = model.code(raw, expected, site, [a, b], group, &x, q, inv);
+             train(&mut self.weights[group], &x, q, bit);
+@@ -460,4 +510,6 @@
+             }
+         }
++        assert_eq!(m.forecast, Some((1, true)));
++        assert_eq!(m.anchor, Some(95));
+         for e in &m.recent {
+             assert_eq!(e.n(), 8);
