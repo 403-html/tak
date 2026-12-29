@@ -1,0 +1,76 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -66,4 +66,26 @@
+         }
+ }
++fn below(v: [u8; 8], mid: usize) -> usize {
++    if cfg!(scalar) {
++        return v.into_iter().filter(|&x| usize::from(x) < mid).count();
++    }
++    let x = u64::from_le_bytes(v);
++    const UNIT: u64 = 0x0001_0001_0001_0001;
++    let bias = (256 - mid as u64) * UNIT;
++    let ge = |a: u64| (((a & (255 * UNIT)) + bias) & (256 * UNIT)).count_ones();
++    8 - (ge(x) + ge(x >> 8)) as usize
++}
++#[test]
++fn partition_thresholds() {
++    for x in 0..=255u8 {
++        let row = std::array::from_fn(|i| x.wrapping_add((i * 33) as u8));
++        for mid in 0..=256 {
++            assert_eq!(
++                below(row, mid),
++                row.into_iter().filter(|&r| usize::from(r) < mid).count()
++            );
++        }
++    }
++}
+ // RFC 0297. Four histories have byte keys, four add a four-bit suffix.
+ const ROWS: usize = 4 * 256 + 4 * 4096;
+@@ -87,4 +109,5 @@
+     table: Vec<Entry>,
+     candidates: [[u8; 8]; 3],
++    bounds: [[usize; 2]; 3],
+     recent: [Entry; 3],
+     runs: usize,
+@@ -120,4 +143,5 @@
+             table: vec![Entry::default(); 3 * 65536],
+             candidates: [[0; 8]; 3],
++            bounds: [[0; 2]; 3],
+             recent: [Entry::default(); 3],
+             runs: 0,
+@@ -260,4 +284,5 @@
+             }
+         }
++        self.bounds = self.recent.map(|e| [8 - usize::from(e.n()), 8]);
+         self.lo = 1;
+         self.hi = 256;
+@@ -359,14 +384,11 @@
+             }
+         }
++        let mut cut = [0; 3];
+         if rank {
+-            for k in 0..3 {
+-                let (mut l, mut n) = (0, 0);
+-                for v in self.candidates[k] {
+-                    let r = usize::from(v);
+-                    if self.lo <= r && r < self.hi {
+-                        n += 1;
+-                        l += usize::from(r < mid);
+-                    }
+-                }
++            for (k, c) in cut.iter_mut().enumerate() {
++                let [start, end] = self.bounds[k];
++                *c = below(self.candidates[k], mid);
++                let l = *c - start;
++                let n = end - start;
+                 x[53 + k] = log[(4096 * l + 2048) / (n + 1)] / 2;
+             }
+@@ -405,4 +427,7 @@
+             return bit;
+         }
++        for (pair, c) in self.bounds.iter_mut().zip(cut) {
++            pair[usize::from(!bit)] = c;
++        }
+         if bit {
+             self.lo = mid;

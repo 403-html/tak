@@ -1,0 +1,95 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -9,9 +9,38 @@
+ const WIDTH: usize = 56;
+ #[derive(Clone, Copy, Default)]
++#[cfg_attr(aligned, repr(align(8)))]
+ struct Entry {
+-    key: u64,
++    tag_count: [u8; 4],
+     next: [u8; 8],
+     mask: u8,
+-    n: u8,
++}
++const TAG: u32 = (1 << 26) - 1;
++fn tag(key: u64, k: usize) -> u32 {
++    if k < 2 {
++        (key as u32).wrapping_mul(0x9e3779b9) & 65535
++    } else {
++        key as u32 & TAG
++    }
++}
++impl Entry {
++    fn word(self) -> u32 {
++        u32::from_le_bytes(self.tag_count)
++    }
++    fn n(self) -> u8 {
++        (self.word() >> 26) as u8
++    }
++}
++#[cfg(test)]
++#[test]
++fn tags_separate_all_keys_in_a_slot() {
++    assert!(cfg!(plain) && !cfg!(flags) && !cfg!(last));
++    assert_eq!(
++        std::mem::size_of::<Entry>(),
++        if cfg!(aligned) { 16 } else { 13 }
++    );
++    for i in 1u64..(1 << 14) {
++        let high = (i << 26).wrapping_mul(0x9e3779b97f4a7c15) >> 48;
++        assert!(high != 0 && high != 65535);
++    }
+ }
+ fn depth(k: usize) -> usize {
+@@ -176,13 +205,15 @@
+                 let key = context(self.history, self.flags, k);
+                 let e = &mut self.table[slot(key, k)];
+-                if e.key != key {
+-                    e.key = key;
+-                    e.n = 0;
+-                }
++                let id = tag(key, k);
++                let count = if e.word() & TAG == id {
++                    (e.n() + 1).min(8)
++                } else {
++                    1
++                };
++                e.tag_count = (id | (u32::from(count) << 26)).to_le_bytes();
+                 e.next.rotate_right(1);
+                 e.next[0] = symbol;
+
+                 e.mask = (e.mask << 1) | u8::from(len == 1);
+-                e.n = (e.n + 1).min(8);
+             }
+         }
+@@ -221,7 +252,7 @@
+                 let key = context(self.history, self.flags, k);
+                 let e = &self.table[slot(key, k)];
+-                if e.key == key {
++                if e.word() & TAG == tag(key, k) {
+                     self.recent[k] = *e;
+-                    for i in 0..usize::from(e.n) {
++                    for i in 0..usize::from(e.n()) {
+                         self.candidates[k][i] = self.positions[e.next[i] as usize];
+                     }
+@@ -344,5 +375,5 @@
+             for (k, e) in self.recent.iter().enumerate() {
+                 let (mut l, mut n) = (0, 0);
+-                for i in 0..usize::from(e.n) {
++                for i in 0..usize::from(e.n()) {
+                     if usize::from(e.next[i]) == f {
+                         n += 1;
+@@ -355,5 +386,5 @@
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
+-            model.copy_bit = if self.recent[2].n == 0 {
++            model.copy_bit = if self.recent[2].n() == 0 {
+                 None
+             } else if rank {
+@@ -430,5 +461,5 @@
+         }
+         for e in &m.recent {
+-            assert_eq!(e.n, 8);
++            assert_eq!(e.n(), 8);
+             assert_eq!(e.next, [1; 8]);
+             assert_eq!(e.mask, 255);
