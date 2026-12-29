@@ -1,0 +1,94 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -18,7 +18,7 @@
+ fn tag(key: u64, k: usize) -> u32 {
+     if k < 2 {
+-        (key as u32).wrapping_mul(0x9e3779b9) & 262143
++        (key as u32).wrapping_mul(0x9e3779b9) & 1048575
+     } else {
+-        key as u32 & TAG
++        product(key) as u32 & TAG
+     }
+ }
+@@ -39,7 +39,25 @@
+         if cfg!(aligned) { 16 } else { 13 }
+     );
+-    for i in 1u64..(1 << 12) {
+-        let high = (i << 28).wrapping_mul(0x9e3779b97f4a7c15) >> 50;
+-        assert!(high != 0 && high != 16383);
++    assert!(SIZES.iter().all(|&n| n >= 8192 && n <= 32768 && n % 2 == 0));
++}
++const MULT: u64 = 0x9e3779b97f;
++fn product(key: u64) -> u64 {
++    key.wrapping_mul(MULT) & ((1 << 40) - 1)
++}
++#[test]
++fn exact_product() {
++    assert_eq!(MULT & 1, 1);
++    for k in 0..3 {
++        let shift = if k == 2 { 28 } else { 20 };
++        for low in [0, 1, (1 << shift) - 1] {
++            let mut prev = None;
++            for high in 0..4096u64 {
++                let address = scaled((high << shift) | low, k);
++                if let Some(old) = prev {
++                    assert!(address > old)
++                }
++                prev = Some(address);
++            }
++        }
+     }
+ }
+@@ -58,14 +76,38 @@
+     (h & (u64::MAX >> (8 * (8 - d)))) | (u64::from(b & m) << (8 * d))
+ }
++const SIZES: [usize; 3] = if cfg!(early) {
++    [16384, 8192, 16384]
++} else if cfg!(middle) {
++    [8192, 16384, 16384]
++} else if cfg!(uniformsets) {
++    [16384; 3]
++} else {
++    [12288, 12288, 16384]
++};
++const TOTAL: usize = SIZES[0] + SIZES[1] + SIZES[2];
++fn scaled(p: u64, k: usize) -> usize {
++    let bits = if k == 2 { 40 } else { 32 };
++    ((p * (SIZES[k] as u64 / 2)) >> bits) as usize
++}
+ fn slot(key: u64, k: usize) -> usize {
+-    full_slot(key, k) >> 1
++    let p = if k < 2 {
++        u64::from((key as u32).wrapping_mul(0x9e3779b9))
++    } else {
++        product(key)
++    };
++    [0, SIZES[0], SIZES[0] + SIZES[1]][k] + 2 * scaled(p, k)
+ }
+-fn full_slot(key: u64, k: usize) -> usize {
+-    k * 65536
+-        + if cfg!(plain) && depth(k) <= 4 {
+-            ((key as u32).wrapping_mul(0x9e3779b9) >> 16) as usize
+-        } else {
+-            (key.wrapping_mul(0x9e3779b97f4a7c15) >> 48) as usize
++#[test]
++fn bank_boundaries() {
++    let mut start = 0;
++    for (k, size) in SIZES.into_iter().enumerate() {
++        assert_eq!(slot(0, k), start);
++        for key in 0..65536 {
++            let j = slot(key, k);
++            assert!(j >= start && j + 1 < start + size);
+         }
++        start += size;
++    }
++    assert_eq!(start, TOTAL);
+ }
+ // RFC 0297. Four histories have byte keys, four add a four-bit suffix.
+@@ -129,5 +171,5 @@
+             #[cfg(shadow)]
+             hits: [0; 4],
+-            table: vec![Entry::default(); 3 * 32768],
++            table: vec![Entry::default(); TOTAL],
+             candidates: [[0; 8]; 3],
+             recent: [Entry::default(); 3],

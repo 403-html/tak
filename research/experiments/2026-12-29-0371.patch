@@ -1,0 +1,58 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -18,5 +18,5 @@
+ fn tag(key: u64, k: usize) -> u32 {
+     if k < 2 {
+-        (key as u32).wrapping_mul(0x9e3779b9) & 262143
++        (key as u32).wrapping_mul(0x9e3779b9) & 1048575
+     } else {
+         key as u32 & TAG
+@@ -58,14 +58,34 @@
+     (h & (u64::MAX >> (8 * (8 - d)))) | (u64::from(b & m) << (8 * d))
+ }
++const SHORT: usize = if cfg!(narrow) || cfg!(lean) {
++    8192
++} else {
++    16384
++};
++const LONG: usize = if cfg!(lean) || cfg!(wide) {
++    65536
++} else {
++    32768
++};
++const TOTAL: usize = 2 * SHORT + LONG;
+ fn slot(key: u64, k: usize) -> usize {
+-    full_slot(key, k) >> 1
++    if k < 2 {
++        k * SHORT + ((key as u32).wrapping_mul(0x9e3779b9) >> (32 - SHORT.ilog2())) as usize
++    } else {
++        2 * SHORT + (key.wrapping_mul(0x9e3779b97f4a7c15) >> (64 - LONG.ilog2())) as usize
++    }
+ }
+-fn full_slot(key: u64, k: usize) -> usize {
+-    k * 65536
+-        + if cfg!(plain) && depth(k) <= 4 {
+-            ((key as u32).wrapping_mul(0x9e3779b9) >> 16) as usize
+-        } else {
+-            (key.wrapping_mul(0x9e3779b97f4a7c15) >> 48) as usize
++#[test]
++fn bank_boundaries() {
++    for (k, (start, size)) in [(0, SHORT), (SHORT, SHORT), (2 * SHORT, LONG)]
++        .into_iter()
++        .enumerate()
++    {
++        assert_eq!(slot(0, k), start);
++        for key in 0..65536 {
++            let j = slot(key, k) & !1;
++            assert!(j >= start && j + 1 < start + size);
+         }
++    }
+ }
+ // RFC 0297. Four histories have byte keys, four add a four-bit suffix.
+@@ -129,5 +149,5 @@
+             #[cfg(shadow)]
+             hits: [0; 4],
+-            table: vec![Entry::default(); 3 * 32768],
++            table: vec![Entry::default(); TOTAL],
+             candidates: [[0; 8]; 3],
+             recent: [Entry::default(); 3],
