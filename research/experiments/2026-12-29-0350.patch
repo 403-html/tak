@@ -1,0 +1,35 @@
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -13,4 +13,6 @@
+ pub(super) struct Switch {
+     #[cfg(decision_cost)]
++    completed: usize,
++    #[cfg(decision_cost)]
+     costs: Vec<[u32; 4097]>,
+     #[cfg(expert_envelope)]
+@@ -41,5 +43,7 @@
+         Self {
+             #[cfg(decision_cost)]
+-            costs: vec![[0; 4097]; 32],
++            completed: 0,
++            #[cfg(decision_cost)]
++            costs: vec![[0; 4097]; 8],
+             #[cfg(expert_envelope)]
+             tally: [[0; 4097]; 3],
+@@ -59,4 +63,8 @@
+
+     pub(super) fn observe(&mut self, s: usize, len: usize) {
++        #[cfg(decision_cost)]
++        {
++            self.completed += 1;
++        }
+         let v = len as u64 + 1;
+         let k = v.ilog2();
+@@ -104,5 +112,6 @@
+             // RFC 0304. Count only the final probability of the decoded outcome.
+             let mass = if bit { 4096 - p } else { p };
+-            self.costs[group][usize::from(mass)] += 1;
++            self.costs[group / 8 + 4 * usize::from(self.completed >= 65536)][usize::from(mass)] +=
++                1;
+         }
+         // RFC 0275. Only inspect the outcome after the real coder commits it.

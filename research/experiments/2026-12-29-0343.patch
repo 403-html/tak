@@ -1,0 +1,198 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1928,26 +1928,14 @@
+                 ][..],
+             ),
+-            (
+-                Profile::RankMass,
++            (Profile::RankMass, {
+                 &[
+                     248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
+-                ][..],
+-            ),
+-            (
+-                Profile::RankSwitch,
+-                if cfg!(matrix) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
+-                    ][..]
+-                } else if cfg!(posterior_short) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
+-                    ][..]
+-                } else {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 174,
+-                    ][..]
+-                },
+-            ),
++                ][..]
++            }),
++            (Profile::RankSwitch, {
++                &[
++                    248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 151, 128,
++                ][..]
++            }),
+         ] {
+             assert_eq!(decode(payload, input.len(), profile).unwrap(), input);
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -7,5 +7,34 @@
+ const MASK: usize = 65535;
+ const N: usize = if cfg!(three) { 12 } else { 16 };
+-const WIDTH: usize = 53;
++const WIDTH: usize = 56;
++#[derive(Clone, Copy, Default)]
++struct Entry {
++    key: u64,
++    next: [u8; 8],
++    mask: u8,
++    n: u8,
++}
++fn depth(k: usize) -> usize {
++    k + 3
++}
++fn context(h: u64, b: u8, k: usize) -> u64 {
++    let d = depth(k);
++    let m = if cfg!(flags) {
++        (1 << d) - 1
++    } else if cfg!(last) {
++        1
++    } else {
++        0
++    };
++    (h & (u64::MAX >> (8 * (8 - d)))) | (u64::from(b & m) << (8 * d))
++}
++fn slot(key: u64, k: usize) -> usize {
++    k * 65536
++        + if cfg!(plain) && depth(k) <= 4 {
++            ((key as u32).wrapping_mul(0x9e3779b9) >> 16) as usize
++        } else {
++            (key.wrapping_mul(0x9e3779b97f4a7c15) >> 48) as usize
++        }
++}
+ // RFC 0297. Four histories have byte keys, four add a four-bit suffix.
+ const ROWS: usize = 4 * 256 + 4 * 4096;
+@@ -22,6 +51,12 @@
+     weights: Vec<[i32; WIDTH]>,
+     order: [u8; 256],
++    positions: [u8; 256],
+     visits: [[usize; 4]; 256],
+     ring: Vec<u8>,
++    history: u64,
++    flags: u8,
++    table: Vec<Entry>,
++    candidates: [[u8; 8]; 3],
++    recent: [Entry; 3],
+     runs: usize,
+     freq: [[u32; 8]; 256],
+@@ -48,7 +83,13 @@
+             switch: switch.then(|| Box::new(Switch::new())),
+             weights: vec![row; 32],
++            positions: std::array::from_fn(|i| i as u8),
+             order: std::array::from_fn(|i| i as u8),
+             visits: [[0; 4]; 256],
+             ring: vec![0; MASK + 1],
++            history: 0,
++            flags: 0,
++            table: vec![Entry::default(); 3 * 65536],
++            candidates: [[0; 8]; 3],
++            recent: [Entry::default(); 3],
+             runs: 0,
+             freq: [[0; 8]; 256],
+@@ -131,4 +172,21 @@
+         self.visits[s].rotate_right(1);
+         self.visits[s][0] = self.runs + 1;
++        for k in 0..3 {
++            if self.runs >= depth(k) {
++                let key = context(self.history, self.flags, k);
++                let e = &mut self.table[slot(key, k)];
++                if e.key != key {
++                    e.key = key;
++                    e.n = 0;
++                }
++                e.next.rotate_right(1);
++                e.next[0] = symbol;
++
++                e.mask = (e.mask << 1) | u8::from(len == 1);
++                e.n = (e.n + 1).min(8);
++            }
++        }
++        self.flags = (self.flags << 1) | u8::from(len == 1);
++        self.history = (self.history << 8) | u64::from(symbol);
+         self.order.copy_within(..rank, 1);
+         self.order[0] = symbol;
+@@ -154,4 +212,21 @@
+             self.live[j] = total - excluded;
+         }
++        for (i, &v) in self.order[..=rank].iter().enumerate() {
++            self.positions[v as usize] = i as u8;
++        }
++        self.recent = [Entry::default(); 3];
++        self.candidates = [[0; 8]; 3];
++        for k in 0..3 {
++            if self.runs >= depth(k) {
++                let key = context(self.history, self.flags, k);
++                let e = &self.table[slot(key, k)];
++                if e.key == key {
++                    self.recent[k] = *e;
++                    for i in 0..usize::from(e.n) {
++                        self.candidates[k][i] = self.positions[e.next[i] as usize];
++                    }
++                }
++            }
++        }
+         self.lo = 1;
+         self.hi = 256;
+@@ -253,4 +328,29 @@
+             }
+         }
++        if rank {
++            for k in 0..3 {
++                let (mut l, mut n) = (0, 0);
++                for v in self.candidates[k] {
++                    let r = usize::from(v);
++                    if self.lo <= r && r < self.hi {
++                        n += 1;
++                        l += usize::from(r < mid);
++                    }
++                }
++                x[53 + k] = log[(4096 * l + 2048) / (n + 1)] / 2;
++            }
++        }
++        if tag == 512 {
++            for (k, e) in self.recent.iter().enumerate() {
++                let (mut l, mut n) = (0, 0);
++                for i in 0..usize::from(e.n) {
++                    if usize::from(e.next[i]) == f {
++                        n += 1;
++                        l += usize::from((e.mask >> i) & 1);
++                    }
++                }
++                x[53 + k] = log[(4096 * l + 2048) / (n + 1)] / 2;
++            }
++        }
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
+@@ -309,4 +409,21 @@
+
+     #[test]
++    fn repeated_suffixes_keep_the_last_eight() {
++        let mut m = RankMass::new(false);
++        for i in 0..100 {
++            let s = i % 5 + 1;
++            let r = m.order.iter().position(|&v| v == s).unwrap();
++            m.observe(r, s, if s == 1 { 1 } else { 2 });
++            for (j, &v) in m.order.iter().enumerate() {
++                assert_eq!(m.positions[usize::from(v)] as usize, j);
++            }
++        }
++        for e in &m.recent {
++            assert_eq!(e.n, 8);
++            assert_eq!(e.next, [1; 8]);
++            assert_eq!(e.mask, 255);
++        }
++    }
++    #[test]
+     fn interval_totals_survive_ring_wrap() {
+         let mut m = RankMass::new(false);
