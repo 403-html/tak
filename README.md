@@ -44,7 +44,8 @@ The default decoded faster in that trial (642 versus 717 seconds).
 saved 130,725 bytes over [Df49](research/experiments/2026-12-28-paired.md)
 on enwik9. Its compact decoder restored the file in 729 seconds
 within the 1 GB budget, about 12% slower than the original Df49 run.
-[Follow-up trials](research/experiments/2026-12-29-memory.md) retained Dg58.
+[Mixture trials](research/experiments/2026-12-29-memory.md) and
+[run history tests](research/experiments/2026-12-29-run-context.md) retained Dg58.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
