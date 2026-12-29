@@ -1,0 +1,74 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1936,15 +1936,15 @@
+             (
+                 Profile::RankSwitch,
+-                if cfg!(matrix) {
++                if cfg!(copyrow) {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
++                        248, 242, 204, 152, 18, 150, 66, 2, 234, 241, 15, 71, 18, 40, 46, 235, 128,
+                     ][..]
+-                } else if cfg!(posterior_short) {
++                } else if cfg!(residual) {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
++                        248, 242, 204, 152, 40, 242, 22, 57, 240, 19, 176, 249, 6, 215, 133, 149,
+                     ][..]
+                 } else {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 174,
++                        248, 242, 204, 152, 32, 113, 192, 105, 75, 209, 73, 161, 229, 131, 247, 68,
+                     ][..]
+                 },
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -5,4 +5,5 @@
+ struct Lane {
+     general: [i32; EXTENDED],
++    seen: [bool; 16],
+     by_geometry: [[i32; EXTENDED]; 16],
+     inner: u64,
+@@ -47,5 +48,10 @@
+                 .map(|_| Lane {
+                     general: row,
+-                    by_geometry: [row; 16],
++                    seen: [false; 16],
++                    by_geometry: if cfg!(copyrow) {
++                        [row; 16]
++                    } else {
++                        [[0; EXTENDED]; 16]
++                    },
+                     inner: 32768,
+                     outer: 32768,
+@@ -90,5 +96,15 @@
+         let local = &mut lane.by_geometry[g];
+         let general = estimate(&lane.general, &x, inv);
+-        let specialized = estimate(local, &x, inv);
++        let specialized = if cfg!(copyrow) {
++            if !lane.seen[g] {
++                *local = lane.general;
++                lane.seen[g] = true;
++            }
++            estimate(local, &x, inv)
++        } else {
++            let combined: [i32; EXTENDED] =
++                std::array::from_fn(|i| (lane.general[i] + local[i]).clamp(-262144, 262144));
++            estimate(&combined, &x, inv)
++        };
+         let mut h = lane.inner;
+         let mut k = lane.outer;
+@@ -133,5 +149,12 @@
+         lane.last = g;
+         train(&mut lane.general, &x, general, bit);
+-        train(local, &x, specialized, bit);
++        if cfg!(halfstep) {
++            let err = if bit { 0 } else { 4096 } - i32::from(specialized);
++            for (a, b) in local.iter_mut().zip(x) {
++                *a = (*a + err * b / 32768).clamp(-262144, 262144);
++            }
++        } else {
++            train(local, &x, specialized, bit);
++        }
+         bit
+     }

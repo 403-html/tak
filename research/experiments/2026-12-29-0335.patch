@@ -1,0 +1,36 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1936,15 +1936,11 @@
+             (
+                 Profile::RankSwitch,
+-                if cfg!(matrix) {
++                if cfg!(outer) {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
+-                    ][..]
+-                } else if cfg!(posterior_short) {
+-                    &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 173, 141, 140, 151, 181, 78, 0,
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 174,
+                     ][..]
+                 } else {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 174,
++                        248, 242, 205, 179, 129, 5, 46, 25, 8, 8, 229, 23, 144, 71, 161, 40, 128,
+                     ][..]
+                 },
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -94,6 +94,10 @@
+         let mut k = lane.outer;
+         if lane.last != g {
+-            h = (h + lane.stored[g][0]).div_ceil(2);
+-            k = (k + lane.stored[g][1]).div_ceil(2);
++            if cfg!(inner) {
++                h = (h + lane.stored[g][0]).div_ceil(2);
++            }
++            if cfg!(outer) {
++                k = (k + lane.stored[g][1]).div_ceil(2);
++            }
+         }
+         let pair = mix(h, general, plain);
