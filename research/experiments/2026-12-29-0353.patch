@@ -1,0 +1,168 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1920,4 +1920,21 @@
+     #[test]
+     fn interval_correction_vectors() {
++        let mut data = Vec::new();
++        for j in 0..96 {
++            for b in 0..17u8 {
++                let n = if b == 10 {
++                    1 + (j % 17)
++                } else {
++                    1 + usize::from(b % 4)
++                };
++                data.extend(std::iter::repeat_n(b, n));
++            }
++        }
++        let bytes = encode(&data, Profile::RankSwitch, None).unwrap();
++        assert_eq!(
++            decode(&bytes, data.len(), Profile::RankSwitch).unwrap(),
++            data
++        );
++        assert!(decode(&bytes[..1], data.len(), Profile::RankSwitch).is_err());
+         let input = b"abracadabra! abracadabra!";
+         for (profile, payload) in [
+@@ -1928,14 +1945,36 @@
+                 ][..],
+             ),
+-            (Profile::RankMass, {
+-                &[
+-                    248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
+-                ][..]
+-            }),
+-            (Profile::RankSwitch, {
+-                &[
+-                    248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 151, 128,
+-                ][..]
+-            }),
++            (
++                Profile::RankMass,
++                if cfg!(newest) {
++                    &[
++                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 147,
++                    ][..]
++                } else if cfg!(longest) {
++                    &[
++                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 147,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
++                    ][..]
++                },
++            ),
++            (
++                Profile::RankSwitch,
++                if cfg!(newest) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 150, 0,
++                    ][..]
++                } else if cfg!(longest) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 150, 0,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 151,
++                    ][..]
++                },
++            ),
+         ] {
+             assert_eq!(decode(payload, input.len(), profile).unwrap(), input);
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -7,5 +7,5 @@
+ const MASK: usize = 65535;
+ const N: usize = if cfg!(three) { 12 } else { 16 };
+-const WIDTH: usize = 56;
++const WIDTH: usize = 57;
+ #[derive(Clone, Copy, Default)]
+ struct Entry {
+@@ -57,4 +57,7 @@
+     flags: u8,
+     table: Vec<Entry>,
++    stamps: Vec<[u32; 8]>,
++    best: usize,
++    strength: i32,
+     candidates: [[u8; 8]; 3],
+     recent: [Entry; 3],
+@@ -89,4 +92,7 @@
+             history: 0,
+             flags: 0,
++            stamps: vec![[0; 8]; 65536],
++            best: 0,
++            strength: 0,
+             table: vec![Entry::default(); 3 * 65536],
+             candidates: [[0; 8]; 3],
+@@ -180,4 +186,9 @@
+                     e.n = 0;
+                 }
++                if k == 2 {
++                    let row = &mut self.stamps[slot(key, k) & MASK];
++                    row.rotate_right(1);
++                    row[0] = self.runs as u32;
++                }
+                 e.next.rotate_right(1);
+                 e.next[0] = symbol;
+@@ -229,4 +240,37 @@
+             }
+         }
++        self.strength = 0;
++        self.best = 0;
++        let e = &self.recent[2];
++        if e.n > 0 {
++            let mut longest = 0;
++            for (i, &pos) in self.stamps[slot(e.key, 2) & MASK][..usize::from(e.n)]
++                .iter()
++                .enumerate()
++            {
++                let p = pos as usize;
++                let mut matched = 5;
++                while matched < 32
++                    && matched < p
++                    && self.runs - (p - matched - 1) <= MASK + 1
++                    && self.ring[(self.runs - matched - 1) & MASK]
++                        == self.ring[(p - matched - 1) & MASK]
++                {
++                    matched += 1;
++                }
++                if matched > longest {
++                    self.best = i;
++                    longest = matched;
++                }
++            }
++            if cfg!(newest) {
++                self.best = 0;
++            }
++            self.strength = if cfg!(weighted) {
++                128 * (1 + (longest - 4).ilog2() as i32)
++            } else {
++                256
++            };
++        }
+         self.lo = 1;
+         self.hi = 256;
+@@ -353,4 +397,23 @@
+             }
+         }
++        if self.strength != 0 {
++            let e = &self.recent[2];
++            if rank {
++                let r = usize::from(self.candidates[2][self.best]);
++                if self.lo <= r && r < self.hi {
++                    x[56] = if r < mid {
++                        self.strength
++                    } else {
++                        -self.strength
++                    };
++                }
++            } else if tag == 512 && usize::from(e.next[self.best]) == f {
++                x[56] = if e.mask & (1 << self.best) != 0 {
++                    self.strength
++                } else {
++                    -self.strength
++                };
++            }
++        }
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);

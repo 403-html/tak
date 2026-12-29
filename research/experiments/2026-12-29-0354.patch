@@ -1,0 +1,129 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1920,4 +1920,21 @@
+     #[test]
+     fn interval_correction_vectors() {
++        let mut data = Vec::new();
++        for j in 0..96 {
++            for b in 0..17u8 {
++                let n = if b == 10 {
++                    1 + (j % 17)
++                } else {
++                    1 + usize::from(b % 4)
++                };
++                data.extend(std::iter::repeat_n(b, n));
++            }
++        }
++        let bytes = encode(&data, Profile::RankSwitch, None).unwrap();
++        assert_eq!(
++            decode(&bytes, data.len(), Profile::RankSwitch).unwrap(),
++            data
++        );
++        assert!(decode(&bytes[..1], data.len(), Profile::RankSwitch).is_err());
+         let input = b"abracadabra! abracadabra!";
+         for (profile, payload) in [
+@@ -1933,9 +1950,24 @@
+                 ][..]
+             }),
+-            (Profile::RankSwitch, {
+-                &[
+-                    248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 151, 128,
+-                ][..]
+-            }),
++            (
++                Profile::RankSwitch,
++                if cfg!(coupled) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 156,
++                    ][..]
++                } else if cfg!(gradient) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 31, 128,
++                    ][..]
++                } else if cfg!(fresh) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 161,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 151,
++                    ][..]
++                },
++            ),
+         ] {
+             assert_eq!(decode(payload, input.len(), profile).unwrap(), input);
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -355,4 +355,14 @@
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
++            model.copy_bit = if self.recent[2].n == 0 {
++                None
++            } else if rank {
++                let r = usize::from(self.candidates[2][0]);
++                (self.lo <= r && r < self.hi).then_some(r >= mid)
++            } else if !cfg!(rankonly) && tag == 512 && usize::from(self.recent[2].next[0]) == f {
++                Some(self.recent[2].mask & 1 == 0)
++            } else {
++                None
++            };
+             let bit = model.code(raw, expected, site, [a, b], group, &x, q, inv);
+             train(&mut self.weights[group], &x, q, bit);
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -12,4 +12,6 @@
+ }
+ pub(super) struct Switch {
++    pub(super) copy_bit: Option<bool>,
++    hot: u64,
+     #[cfg(decision_cost)]
+     costs: Vec<[u32; 4097]>,
+@@ -40,4 +42,6 @@
+         row[0] = 65536;
+         Self {
++            copy_bit: None,
++            hot: 64,
+             #[cfg(decision_cost)]
+             costs: vec![[0; 4097]; 32],
+@@ -59,4 +63,9 @@
+
+     pub(super) fn observe(&mut self, s: usize, len: usize) {
++        self.hot = if cfg!(fresh) {
++            64
++        } else {
++            16 + (49136 * self.hot >> 16)
++        };
+         let v = len as u64 + 1;
+         let k = v.ilog2();
+@@ -99,9 +108,29 @@
+         let pair = mix(h, general, plain);
+         let p = mix(k, pair, specialized);
+-        let bit = raw.bit(&mut { p }, expected);
++        let emission = self.copy_bit.map(|v| if v { 16u16 } else { 4080 });
++        let coded = emission.map_or(p, |a| mix(self.hot, a, p));
++        let bit = raw.bit(&mut { coded }, expected);
++        if let Some(a) = emission {
++            self.hot = if cfg!(gradient) {
++                let y = if bit { 0 } else { 4096 };
++                (self.hot as i64 + (y - i64::from(coded)) * (i64::from(a) - i64::from(p)) / 256)
++                    .clamp(16, 65520) as u64
++            } else {
++                let obs = |v: u16| {
++                    if bit {
++                        4096 - u64::from(v)
++                    } else {
++                        u64::from(v)
++                    }
++                };
++                let l = self.hot * obs(a);
++                let r = (65536 - self.hot) * obs(p);
++                65536 * l / (l + r)
++            };
++        }
+         #[cfg(decision_cost)]
+         {
+             // RFC 0304. Count only the final probability of the decoded outcome.
+-            let mass = if bit { 4096 - p } else { p };
++            let mass = if bit { 4096 - coded } else { coded };
+             self.costs[group][usize::from(mass)] += 1;
+         }

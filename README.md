@@ -32,7 +32,7 @@ file sizes at the cost of slower coding.
 on full enwik9 by replacing frequent tokens before sorting. The
 staged trial restored every byte under a 1 GB codec budget.
 The optional [split path](research/experiments/2026-12-28-inplace.md)
-reuses work files. On enwik9, scratch and destination together peaked
+reuses work files. For DH01 on enwik9, scratch and destination together peaked
 at 904.14 MB during compression and 1,000.28 MB during decompression
 in sampled file lengths, excluding the existing source. The destination needs hard links.
 [Precomputed odds](research/experiments/2026-12-28-decisions.md)
@@ -40,12 +40,13 @@ reduced median decode time by 5.8% on 23 small DH01 inputs.
 An [optional inverse index](research/experiments/2026-12-28-density.md)
 reduced peak child memory on full enwik9 from 848 to 716 MB.
 The default decoded faster in that trial (642 versus 717 seconds).
-[Dg58](research/experiments/2026-12-29-history.md#3-full-enwik9)
-saved 130,725 bytes over [Df49](research/experiments/2026-12-28-paired.md)
-on enwik9. Its compact decoder restored the file in 729 seconds
-within the 1 GB budget, about 12% slower than the original Df49 run.
-[Mixture trials](research/experiments/2026-12-29-memory.md) and
-[run history tests](research/experiments/2026-12-29-run-context.md) retained Dg58.
+
+[Dp78](research/experiments/2026-12-29-support.md#5-full-enwik9)
+uses a rank-two model to predict when a sequence of runs will repeat.
+It compressed enwik9 to **161,154,235 bytes**, saving 35,216 bytes
+over [Dg58](research/experiments/2026-12-29-history.md#3-full-enwik9).
+It encoded at 0.713 MB/s and restored every byte at 1.293 MB/s
+within the 1 GB budget. Decoding took 6.2% longer in this trial.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
