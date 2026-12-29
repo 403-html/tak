@@ -1,0 +1,119 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -34,5 +34,5 @@
+     pair_total: [[u32; 4]; 256],
+     contexts: [usize; 8],
+-    conditional: Vec<u32>,
++    conditional: Vec<u8>,
+     totals: Vec<u32>,
+     lo: usize,
+@@ -96,4 +96,19 @@
+         // The first observation trains the all-zero initial contexts.
+         for &key in &self.contexts {
++            let cap = if cfg!(tiny) {
++                32
++            } else if cfg!(short) {
++                64
++            } else {
++                128
++            };
++            if self.totals[key] == cap {
++                let mut sum = 0;
++                for count in &mut self.conditional[256 * key..256 * key + 256] {
++                    *count >>= 1;
++                    sum += u32::from(*count);
++                }
++                self.totals[key] = sum;
++            }
+             self.conditional[256 * key + s] += 1;
+             self.totals[key] += 1;
+@@ -145,5 +160,5 @@
+             self.remaining[i] = n.min(self.runs) as u32 - self.freq[s][i];
+             let key = self.contexts[i];
+-            self.remaining[12 + i] = self.totals[key] - self.conditional[256 * key + s];
++            self.remaining[12 + i] = self.totals[key] - u32::from(self.conditional[256 * key + s]);
+         }
+     }
+@@ -156,5 +171,5 @@
+             for i in 0..8 {
+                 result[i] += self.freq[s][i];
+-                result[12 + i] += self.conditional[256 * self.contexts[i] + s];
++                result[12 + i] += u32::from(self.conditional[256 * self.contexts[i] + s]);
+             }
+             for i in 0..4 {
+--- a/benchmarks/runners/run_mix.rs
++++ b/benchmarks/runners/run_mix.rs
+@@ -204,5 +204,5 @@
+             logistic(raw, expected, x, &mut self.weights[group], &self.inv)
+         };
+-        for j in idx {
++        for (key, j) in idx.into_iter().enumerate() {
+             let row = &mut self.counts[j];
+             let i = usize::from(bit);
+@@ -211,7 +211,11 @@
+             }
+             row[i] += 1;
+-            if row[1 - i] > 5 {
+-                row[1 - i] = 3 + row[1 - i] / 2;
+-            }
++            let sparse = matches!(key, 2 | 5 | 6 | 7 | 9 | 14 | 15);
++            let v = row[1 - i];
++            row[1 - i] = if cfg!(allkeys) || cfg!(rare) == sparse {
++                v - v.saturating_sub(6).div_ceil(8)
++            } else {
++                v.min(3 + v / 2)
++            };
+         }
+
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1924,13 +1924,30 @@
+             (
+                 Profile::SplitJoint,
+-                &[
+-                    248, 242, 230, 143, 94, 234, 52, 141, 141, 91, 46, 62, 209, 203, 71, 105, 128,
+-                ][..],
++                if cfg!(allkeys) {
++                    &[
++                        248, 242, 230, 143, 94, 234, 52, 141, 141, 91, 46, 62, 209, 203, 71, 99,
++                        128,
++                    ][..]
++                } else if cfg!(common) {
++                    &[
++                        248, 242, 230, 143, 94, 234, 52, 141, 141, 91, 46, 62, 209, 203, 71, 99,
++                        128,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 230, 143, 94, 234, 52, 141, 141, 91, 46, 62, 209, 203, 71, 105,
++                        128,
++                    ][..]
++                },
+             ),
+             (
+                 Profile::RankMass,
+-                if cfg!(three) {
++                if cfg!(allkeys) {
++                    &[
++                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 116, 43,
++                    ][..]
++                } else if cfg!(common) {
+                     &[
+-                        248, 242, 204, 152, 18, 150, 65, 254, 136, 248, 233, 176, 172, 51, 225, 129,
++                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 116, 43,
+                     ][..]
+                 } else {
+@@ -1942,7 +1959,11 @@
+             (
+                 Profile::RankSwitch,
+-                if cfg!(three) {
++                if cfg!(allkeys) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 8, 8, 229, 20, 210, 99, 133, 255, 0,
++                    ][..]
++                } else if cfg!(common) {
+                     &[
+-                        248, 242, 205, 179, 129, 5, 46, 25, 48, 113, 107, 165, 156, 77, 85, 138, 0,
++                        248, 242, 205, 179, 129, 5, 46, 25, 8, 8, 229, 20, 210, 99, 133, 255, 0,
+                     ][..]
+                 } else {
