@@ -1,0 +1,2 @@
+method	panel	file	input_bytes	input_sha256	artifact_bytes	artifact_sha256	encode_s	encode_rss_kib	encode_user_s	encode_system_s	decode_s	decode_rss_kib	decode_user_s	decode_system_s	exact
+single	dev	w1	2000000	2d05a49b71e54645018e6c7af8d51b78c075884f9701f7435b531d5f0d90378c	466931	8a48b9d28443ad430ae354f640fb61ffb29b7384f097fb29639fed3f4725303a	2.666963941999711	28248	2.628358	0.033124	3.008356420992641	28068	2.966853	0.030331	true
