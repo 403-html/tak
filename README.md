@@ -54,6 +54,8 @@ across the Calgary pilots compared with [micro](research/experiments/2026-12-29-
 A separate memory profile cut history storage from 312 to 130 KiB
 per model. A [follow-up](research/experiments/2026-12-30-admission.md)
 saved over 2 MiB per pilot decoder but added 6,385 bytes on full enwik9.
+[Expanding the five-run history](research/experiments/2026-12-30-capacity.md)
+recovered 5,704 of those bytes. Dp78 still leads by 681 bytes.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
