@@ -1,0 +1,85 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -294,12 +294,27 @@
+             if self.runs >= depth(k) {
+                 let key = context(self.history, self.flags, k);
+-                record(
+-                    &mut self.table,
+-                    slot(key, k),
+-                    tag(key, k),
+-                    paired(k),
+-                    symbol,
+-                    len,
+-                );
++                let admit = k == 2 && (cfg!(repeatonly) || cfg!(combined));
++                if !admit || self.recent[k].n() != 0 || self.forecast.is_some() {
++                    if admit && self.recent[k].n() <= 1 {
++                        if let Some((prev, single)) = self.forecast {
++                            record(
++                                &mut self.table,
++                                slot(key, k),
++                                tag(key, k),
++                                true,
++                                prev,
++                                if single { 1 } else { 2 },
++                            );
++                        }
++                    }
++                    record(
++                        &mut self.table,
++                        slot(key, k),
++                        tag(key, k),
++                        true,
++                        symbol,
++                        len,
++                    );
++                }
+                 if k == 2 && COPIES != 0 {
+                     let j = copy_set(key);
+@@ -385,4 +400,13 @@
+             None
+         };
++        if (cfg!(fallback) || cfg!(combined)) && self.recent[2].n() == 0 {
++            if let Some((s, single)) = self.forecast {
++                let e = &mut self.recent[2];
++                e.next[0] = s;
++                e.mask = u8::from(single);
++                e.tag_count = (1u32 << 28).to_le_bytes();
++                self.candidates[2][0] = self.positions[usize::from(s)];
++            }
++        }
+         self.lo = 1;
+         self.hi = 256;
+@@ -677,2 +701,32 @@
+     assert_eq!(find(&t, 0, 0, true).n(), 2);
+ }
++
++#[test]
++fn admission_cycle() {
++    let mut m = RankMass::new(false);
++    let selective = cfg!(repeatonly) || cfg!(combined);
++    let use_copy = cfg!(fallback) || cfg!(combined);
++    for i in 0..15 {
++        let symbol = (i % 5 + 1) as u8;
++        let rank = m.order.iter().position(|&s| s == symbol).unwrap();
++        m.observe(rank, symbol, if i == 5 { 2 } else { 1 });
++        if i == 9 || i == 14 {
++            let key = context(m.history, m.flags, 2);
++            let e = find(&m.table, slot(key, 2), tag(key, 2), true);
++            let stored = if e.word() & TAG == tag(key, 2) {
++                e.n()
++            } else {
++                0
++            };
++            if i == 9 {
++                assert_eq!(stored, if selective { 0 } else { 1 });
++                assert_eq!(m.recent[2].n(), u8::from(!selective || use_copy));
++                assert_eq!(m.forecast, Some((1, false)));
++            } else {
++                assert_eq!(stored, 2);
++                assert_eq!(&e.next[..2], &[1, 1]);
++                assert_eq!(e.mask & 3, 1);
++            }
++        }
++    }
++}

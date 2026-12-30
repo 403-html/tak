@@ -1,0 +1,94 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -15,5 +15,6 @@
+     mask: u8,
+ }
+-const TAG: u32 = (1 << 28) - 1;
++const COPY_TAG: u32 = (1 << 28) - 1;
++const TAG: u32 = (1 << 31) - 1;
+ fn tag(key: u64, k: usize) -> u32 {
+     if k < 2 {
+@@ -28,5 +29,9 @@
+     }
+     fn n(self) -> u8 {
+-        (self.word() >> 28) as u8
++        if self.word() > TAG {
++            8
++        } else {
++            self.mask.max(1).ilog2() as u8
++        }
+     }
+ }
+@@ -39,5 +44,5 @@
+         if cfg!(aligned) { 16 } else { 13 }
+     );
+-    assert!(LONG >= 8192 && LONG.is_power_of_two());
++    assert!(LONG >= 1024 && LONG.is_power_of_two());
+ }
+ const MULT: u64 = 0x9e3779b97f;
+@@ -107,5 +112,5 @@
+         b[..5].copy_from_slice(&self.0);
+         let v = u64::from_le_bytes(b);
+-        (v & (1 << 37) != 0 && v as u32 & TAG == id)
++        (v & (1 << 37) != 0 && v as u32 & COPY_TAG == id)
+             .then_some(((v >> 28) as u8, v & (1 << 36) != 0))
+     }
+@@ -121,5 +126,5 @@
+         assert!(13 * TOTAL + 5 * COPIES <= 319488)
+     }
+-    for id in [0, 1, TAG] {
++    for id in [0, 1, COPY_TAG] {
+         for s in 0..=255u8 {
+             for flag in [true, false] {
+@@ -304,5 +309,5 @@
+                 if k == 2 && COPIES != 0 {
+                     let j = copy_set(key);
+-                    let id = tag(key, k);
++                    let id = tag(key, k) & COPY_TAG;
+                     if self.copies[j].lookup(id).is_none() {
+                         self.copies[j + 1] = self.copies[j];
+@@ -378,5 +383,5 @@
+             let key = context(self.history, self.flags, 2);
+             let j = copy_set(key);
+-            let id = tag(key, 2);
++            let id = tag(key, 2) & COPY_TAG;
+             self.copies[j]
+                 .lookup(id)
+@@ -650,10 +655,11 @@
+     }
+     let e = &mut t[j];
+-    let count = if e.word() & TAG == id {
+-        (e.n() + 1).min(8)
+-    } else {
+-        1
+-    };
+-    e.tag_count = (id | (u32::from(count) << 28)).to_le_bytes();
++    if e.n() == 0 || e.word() & TAG != id {
++        e.mask = 1;
++        e.tag_count = id.to_le_bytes();
++    }
++    if e.mask & 128 != 0 {
++        e.tag_count = (id | !TAG).to_le_bytes();
++    }
+     e.next.rotate_right(1);
+     e.next[0] = symbol;
+@@ -677,2 +683,19 @@
+     assert_eq!(find(&t, 0, 0, true).n(), 2);
+ }
++
++#[test]
++fn mask_roundtrip() {
++    let mut rows = [Entry::default(); 2];
++    for seq in 0..1024u32 {
++        let mut bits = 0u8;
++        for j in 0..10 {
++            let bit = ((seq >> j) & 1) as u8;
++            bits = (bits << 1) | bit;
++            record(&mut rows, 0, seq, true, 1, if bit == 1 { 1 } else { 2 });
++            let n = (j + 1).min(8);
++            assert_eq!(rows[0].n(), n);
++            assert_eq!(rows[0].mask & (255 >> (8 - n)), bits);
++            assert_eq!(rows[0].word() & TAG, seq);
++        }
++    }
++}

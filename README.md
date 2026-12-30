@@ -52,7 +52,8 @@ On smaller samples, [separating copy predictions from history counts](research/e
 saved 109 compressed bytes across three enwik9 windows and three
 across the Calgary pilots compared with [micro](research/experiments/2026-12-29-allocation.md).
 A separate memory profile cut history storage from 312 to 130 KiB
-per model.
+per model. A [follow-up](research/experiments/2026-12-30-admission.md)
+saved over 2 MiB per pilot decoder but added 6,385 bytes on full enwik9.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
