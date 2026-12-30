@@ -1,0 +1,51 @@
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -13,4 +13,5 @@
+ pub(super) struct Switch {
+     pub(super) copy_bit: Option<bool>,
++    totals: [[u64; 4]; 6],
+     hot: u64,
+     #[cfg(decision_cost)]
+@@ -43,4 +44,5 @@
+         Self {
+             copy_bit: None,
++            totals: [[0; 4]; 6],
+             hot: 64,
+             #[cfg(decision_cost)]
+@@ -113,4 +115,24 @@
+         let coded = emission.map_or(p, |a| mix(self.hot, a, p));
+         let bit = raw.bit(&mut { coded }, expected);
++        if let Some(v) = self.copy_bit {
++            let idx = 3 * usize::from(site[0] == 512)
++                + if base[53] == 0 {
++                    0
++                } else if (base[53] < 0) == v {
++                    1
++                } else {
++                    2
++                };
++            let q = if v {
++                4096 - u64::from(coded)
++            } else {
++                u64::from(coded)
++            };
++            let row = &mut self.totals[idx];
++            row[0] += 1;
++            row[1] += u64::from(bit == v);
++            row[2] += q;
++            row[3] += q * (4096 - q);
++        }
+         if let Some(a) = emission {
+             self.hot = if cfg!(adaptive) || cfg!(matched) {
+@@ -202,3 +224,11 @@
+         }
+     }
++}
++
++impl Drop for Switch {
++    fn drop(&mut self) {
++        for (i, [n, h, q, w]) in self.totals.iter().enumerate() {
++            eprintln!("hits {i} {n} {h} {q} {w}");
++        }
++    }
+ }
