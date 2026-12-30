@@ -1,0 +1,44 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -18,5 +18,5 @@
+ fn tag(key: u64, k: usize) -> u32 {
+     if k < 2 {
+-        (key as u32).wrapping_mul(0x9e3779b9) & 1048575
++        (key as u32).wrapping_mul(0x9e3779b9) & 16777215
+     } else {
+         product(key) as u32 & TAG
+@@ -71,12 +71,28 @@
+     (h & (u64::MAX >> (8 * (8 - d)))) | (u64::from(b & m) << (8 * d))
+ }
+-const SHORT: usize = 8192;
+-const LONG: usize = if cfg!(micro) {
+-    8192
+-} else if cfg!(half) {
+-    16384
++const SHORT: usize = if cfg!(pocket) {
++    512
++} else if cfg!(slimshort) {
++    1024
+ } else {
+-    32768
++    2048
+ };
++const LONG: usize = 8192;
++#[test]
++fn short_tags() {
++    assert!(SHORT.is_power_of_two() && SHORT >= 512);
++    for k in 0..2 {
++        for low in [0, 1, (1 << 24) - 1] {
++            for high in 0..256u64 {
++                let x = (high << 24) | low;
++                let set = (slot(x, k) - k * SHORT) >> 1;
++                assert_eq!(
++                    ((set as u32) << (33 - SHORT.ilog2())) | tag(x, k),
++                    (x as u32).wrapping_mul(0x9e3779b9)
++                );
++            }
++        }
++    }
++}
+ const TOTAL: usize = 2 * SHORT + LONG;
+ fn slot(key: u64, k: usize) -> usize {

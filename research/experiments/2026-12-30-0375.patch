@@ -1,0 +1,85 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -72,12 +72,9 @@
+ }
+ const SHORT: usize = 8192;
+-const LONG: usize = if cfg!(micro) {
+-    8192
+-} else if cfg!(half) {
+-    16384
+-} else {
+-    32768
+-};
+-const TOTAL: usize = 2 * SHORT + LONG;
++const LONG: usize = 8192;
++const TOTAL: usize = 2 * SHORT + LONG + 32768;
++fn large(key: u64) -> usize {
++    2 * SHORT + LONG + (product(key) >> 25) as usize
++}
+ fn slot(key: u64, k: usize) -> usize {
+     if k < 2 {
+@@ -125,4 +122,5 @@
+     table: Vec<Entry>,
+     candidates: [[u8; 8]; 3],
++    forecast: Entry,
+     recent: [Entry; 3],
+     runs: usize,
+@@ -162,4 +160,5 @@
+             table: vec![Entry::default(); TOTAL],
+             candidates: [[0; 8]; 3],
++            forecast: Entry::default(),
+             recent: [Entry::default(); 3],
+             runs: 0,
+@@ -254,4 +253,7 @@
+                     len,
+                 );
++                if k == 2 {
++                    record(&mut self.table, large(key), tag(key, k), true, symbol, len);
++                }
+                 #[cfg(shadow)]
+                 if k == 2 {
+@@ -300,5 +302,21 @@
+             if self.runs >= depth(k) {
+                 let key = context(self.history, self.flags, k);
+-                let e = find(&self.table, slot(key, k), tag(key, k), paired(k));
++                let mut e = find(&self.table, slot(key, k), tag(key, k), paired(k));
++                if k == 2 {
++                    let other = find(&self.table, large(key), tag(key, k), true);
++                    let forecast = if cfg!(bothbanks) || cfg!(copywide) {
++                        other
++                    } else {
++                        e
++                    };
++                    self.forecast = if forecast.word() & TAG == tag(key, k) {
++                        *forecast
++                    } else {
++                        Entry::default()
++                    };
++                    if cfg!(bothbanks) || cfg!(histwide) {
++                        e = other;
++                    }
++                }
+                 #[cfg(shadow)]
+                 if k == 2 {
+@@ -442,11 +460,11 @@
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
+-            model.copy_bit = if self.recent[2].n() == 0 {
++            model.copy_bit = if self.forecast.n() == 0 {
+                 None
+             } else if rank {
+-                let r = usize::from(self.candidates[2][0]);
++                let r = usize::from(self.positions[usize::from(self.forecast.next[0])]);
+                 (self.lo <= r && r < self.hi).then_some(r >= mid)
+-            } else if !cfg!(rankonly) && tag == 512 && usize::from(self.recent[2].next[0]) == f {
+-                Some(self.recent[2].mask & 1 == 0)
++            } else if !cfg!(rankonly) && tag == 512 && usize::from(self.forecast.next[0]) == f {
++                Some(self.forecast.mask & 1 == 0)
+             } else {
+                 None
+@@ -516,4 +534,5 @@
+             }
+         }
++        assert_eq!(m.forecast.next, [1; 8]);
+         for e in &m.recent {
+             assert_eq!(e.n(), 8);
