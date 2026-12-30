@@ -48,11 +48,11 @@ over [Dg58](research/experiments/2026-12-29-history.md#3-full-enwik9).
 It encoded at 0.713 MB/s and restored every byte at 1.293 MB/s
 within the 1 GB budget. Decoding took 6.2% longer in this trial.
 
-On smaller samples, the [micro layout](research/experiments/2026-12-29-allocation.md)
-cut history storage from 1,248 to 312 KiB per model compared with
-[paired tables](research/experiments/2026-12-29-paired.md).
-It added 135 compressed bytes across three enwik9 windows and one
-across the Calgary pilots.
+On smaller samples, [separating copy predictions from history counts](research/experiments/2026-12-30-sharing.md)
+saved 109 compressed bytes across three enwik9 windows and three
+across the Calgary pilots compared with [micro](research/experiments/2026-12-29-allocation.md).
+A separate memory profile cut history storage from 312 to 130 KiB
+per model.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.

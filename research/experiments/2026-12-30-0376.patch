@@ -1,0 +1,154 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -18,5 +18,5 @@
+ fn tag(key: u64, k: usize) -> u32 {
+     if k < 2 {
+-        (key as u32).wrapping_mul(0x9e3779b9) & 1048575
++        (key as u32).wrapping_mul(0x9e3779b9) & 16777215
+     } else {
+         product(key) as u32 & TAG
+@@ -71,9 +71,16 @@
+     (h & (u64::MAX >> (8 * (8 - d)))) | (u64::from(b & m) << (8 * d))
+ }
+-const SHORT: usize = 8192;
+-const LONG: usize = if cfg!(micro) {
++const SHORT: usize = if cfg!(replica) {
+     8192
+-} else if cfg!(half) {
+-    16384
++} else if cfg!(farbank) {
++    1536
++} else {
++    4096
++};
++const LONG: usize = if cfg!(unified) { 16384 } else { 8192 };
++const COPIES: usize = if cfg!(unified) {
++    0
++} else if cfg!(nearbank) {
++    20480
+ } else {
+     32768
+@@ -82,9 +89,46 @@
+ fn slot(key: u64, k: usize) -> usize {
+     if k < 2 {
+-        k * SHORT + ((key as u32).wrapping_mul(0x9e3779b9) >> (32 - SHORT.ilog2())) as usize
++        k * SHORT
++            + 2 * ((u64::from((key as u32).wrapping_mul(0x9e3779b9)) * (SHORT as u64 / 2)) >> 32)
++                as usize
+     } else {
+         2 * SHORT + (product(key) >> (40 - LONG.ilog2())) as usize
+     }
+ }
++#[derive(Copy, Clone, Default)]
++struct CopySlot([u8; 5]);
++impl CopySlot {
++    fn new(id: u32, s: u8, single: bool) -> Self {
++        let raw = u64::from(id) | (u64::from(s) << 28) | (u64::from(single) << 36) | (1 << 37);
++        Self(raw.to_le_bytes()[..5].try_into().unwrap())
++    }
++    fn lookup(self, id: u32) -> Option<(u8, bool)> {
++        let mut b = [0; 8];
++        b[..5].copy_from_slice(&self.0);
++        let v = u64::from_le_bytes(b);
++        (v & (1 << 37) != 0 && v as u32 & TAG == id)
++            .then_some(((v >> 28) as u8, v & (1 << 36) != 0))
++    }
++}
++fn copy_set(key: u64) -> usize {
++    2 * ((product(key) * (COPIES as u64 / 2)) >> 40) as usize
++}
++#[test]
++fn copy_slot_boundaries() {
++    assert_eq!(std::mem::size_of::<CopySlot>(), 5);
++    assert_eq!(CopySlot::default().lookup(0), None);
++    if !cfg!(replica) {
++        assert!(13 * TOTAL + 5 * COPIES <= 319488)
++    }
++    for id in [0, 1, TAG] {
++        for s in 0..=255u8 {
++            for flag in [true, false] {
++                let entry = CopySlot::new(id, s, flag);
++                assert_eq!(entry.lookup(id), Some((s, flag)));
++                assert_eq!(entry.lookup(id ^ 1), None);
++            }
++        }
++    }
++}
+ #[test]
+ fn bank_boundaries() {
+@@ -123,4 +167,6 @@
+     #[cfg(shadow)]
+     hits: [u64; 4],
++    copies: Vec<CopySlot>,
++    forecast: Option<(u8, bool)>,
+     table: Vec<Entry>,
+     candidates: [[u8; 8]; 3],
+@@ -160,4 +206,6 @@
+             #[cfg(shadow)]
+             hits: [0; 4],
++            copies: vec![CopySlot::default(); COPIES],
++            forecast: None,
+             table: vec![Entry::default(); TOTAL],
+             candidates: [[0; 8]; 3],
+@@ -254,4 +302,12 @@
+                     len,
+                 );
++                if k == 2 && COPIES != 0 {
++                    let j = copy_set(key);
++                    let id = tag(key, k);
++                    if self.copies[j].lookup(id).is_none() {
++                        self.copies[j + 1] = self.copies[j];
++                    }
++                    self.copies[j] = CopySlot::new(id, symbol, len == 1);
++                }
+                 #[cfg(shadow)]
+                 if k == 2 {
+@@ -316,4 +372,17 @@
+             }
+         }
++        self.forecast = if COPIES == 0 {
++            let e = self.recent[2];
++            (e.n() != 0).then_some((e.next[0], e.mask & 1 != 0))
++        } else if self.runs >= 5 {
++            let key = context(self.history, self.flags, 2);
++            let j = copy_set(key);
++            let id = tag(key, 2);
++            self.copies[j]
++                .lookup(id)
++                .or_else(|| self.copies[j + 1].lookup(id))
++        } else {
++            None
++        };
+         self.lo = 1;
+         self.hi = 256;
+@@ -442,14 +511,14 @@
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
+-            model.copy_bit = if self.recent[2].n() == 0 {
+-                None
+-            } else if rank {
+-                let r = usize::from(self.candidates[2][0]);
+-                (self.lo <= r && r < self.hi).then_some(r >= mid)
+-            } else if !cfg!(rankonly) && tag == 512 && usize::from(self.recent[2].next[0]) == f {
+-                Some(self.recent[2].mask & 1 == 0)
+-            } else {
+-                None
+-            };
++            model.copy_bit = self.forecast.and_then(|(s, single)| {
++                if rank {
++                    let r = usize::from(self.positions[s as usize]);
++                    (self.lo <= r && r < self.hi).then_some(r >= mid)
++                } else if tag == 512 && f == usize::from(s) {
++                    Some(!single)
++                } else {
++                    None
++                }
++            });
+             let bit = model.code(raw, expected, site, [a, b], group, &x, q, inv);
+             train(&mut self.weights[group], &x, q, bit);
+@@ -516,4 +585,5 @@
+             }
+         }
++        assert_eq!(m.forecast, Some((1, true)));
+         for e in &m.recent {
+             assert_eq!(e.n(), 8);
