@@ -41,13 +41,13 @@ An [optional inverse index](research/experiments/2026-12-28-density.md)
 reduced peak child memory on full enwik9 from 848 to 716 MB.
 The default decoded faster in that trial (642 versus 717 seconds).
 
-[Dt90](research/experiments/2026-12-30-asymmetric.md#5-full-enwik9)
-compressed enwik9 to **161,153,560 bytes** under a 1 GB budget.
-It gives three-run histories more space alongside the rank-two
-copy predictor. All eight pieces shrank against
-[Dp78](research/experiments/2026-12-29-support.md#5-full-enwik9),
-saving 675 bytes overall. Dt90 encoded at 0.641 MB/s and restored
-every byte at 1.128 MB/s. Decoding took 14.6% longer in this trial.
+[DS93](research/experiments/2026-12-30-calibration.md#5-full-enwik9)
+compressed enwik9 to **161,152,018 bytes** under a 1 GB budget.
+It adjusts the rank-two copy predictor’s probabilities based on
+whether the three-run history agrees. All eight pieces shrank
+against [Dt90](research/experiments/2026-12-30-asymmetric.md#5-full-enwik9),
+saving 1,542 bytes overall. DS93 encoded at 0.690 MB/s and restored
+every byte at 1.338 MB/s in one full trial.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
