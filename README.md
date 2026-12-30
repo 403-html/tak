@@ -41,21 +41,13 @@ An [optional inverse index](research/experiments/2026-12-28-density.md)
 reduced peak child memory on full enwik9 from 848 to 716 MB.
 The default decoded faster in that trial (642 versus 717 seconds).
 
-[Dp78](research/experiments/2026-12-29-support.md#5-full-enwik9)
-uses a rank-two model to predict when a sequence of runs will repeat.
-It compressed enwik9 to **161,154,235 bytes**, saving 35,216 bytes
-over [Dg58](research/experiments/2026-12-29-history.md#3-full-enwik9).
-It encoded at 0.713 MB/s and restored every byte at 1.293 MB/s
-within the 1 GB budget. Decoding took 6.2% longer in this trial.
-
-On smaller samples, [separating copy predictions from history counts](research/experiments/2026-12-30-sharing.md)
-saved 109 compressed bytes across three enwik9 windows and three
-across the Calgary pilots compared with [micro](research/experiments/2026-12-29-allocation.md).
-A separate memory profile cut history storage from 312 to 130 KiB
-per model. A [follow-up](research/experiments/2026-12-30-admission.md)
-saved over 2 MiB per pilot decoder but added 6,385 bytes on full enwik9.
-[Expanding the five-run history](research/experiments/2026-12-30-capacity.md)
-recovered 5,704 of those bytes. Dp78 still leads by 681 bytes.
+[Dt90](research/experiments/2026-12-30-asymmetric.md#5-full-enwik9)
+compressed enwik9 to **161,153,560 bytes** under a 1 GB budget.
+It gives three-run histories more space alongside the rank-two
+copy predictor. All eight pieces shrank against
+[Dp78](research/experiments/2026-12-29-support.md#5-full-enwik9),
+saving 675 bytes overall. Dt90 encoded at 0.641 MB/s and restored
+every byte at 1.128 MB/s. Decoding took 14.6% longer in this trial.
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.

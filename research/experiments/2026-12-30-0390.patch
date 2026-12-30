@@ -1,0 +1,51 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -56,5 +56,5 @@
+         for high in 0..4096u64 {
+             let key = (high << 28) | low;
+-            let set = (slot(key, 2) - 2 * SHORT) >> 1;
++            let set = (slot(key, 2) - BASE) >> 1;
+             let restored = ((set as u64) << (41 - LONG.ilog2())) | u64::from(tag(key, 2));
+             assert_eq!(restored, product(key));
+@@ -78,5 +78,7 @@
+ const ADMIT: bool = cfg!(recurrent) || cfg!(extendedcopy) || cfg!(modest);
+ const LIGHT: bool = cfg!(modest) || cfg!(baselinecopy);
+-const SHORT: usize = if LIGHT { 1024 } else { 1536 };
++const THREE: usize = if cfg!(threebank) { 16384 } else { 1536 };
++const FOUR: usize = if cfg!(fourbank) { 16384 } else { 1536 };
++const BASE: usize = THREE + FOUR;
+ const LONG: usize = 16384;
+ const COPIES: usize = if LIGHT {
+@@ -87,12 +89,13 @@
+     32768
+ };
+-const TOTAL: usize = 2 * SHORT + LONG;
++const TOTAL: usize = BASE + LONG;
+ fn slot(key: u64, k: usize) -> usize {
+     if k < 2 {
+-        k * SHORT
+-            + 2 * ((u64::from((key as u32).wrapping_mul(0x9e3779b9)) * (SHORT as u64 / 2)) >> 32)
+-                as usize
++        k * THREE
++            + 2 * ((u64::from((key as u32).wrapping_mul(0x9e3779b9))
++                * ([THREE, FOUR][k] as u64 / 2))
++                >> 32) as usize
+     } else {
+-        2 * SHORT + (product(key) >> (40 - LONG.ilog2())) as usize
++        BASE + (product(key) >> (40 - LONG.ilog2())) as usize
+     }
+ }
+@@ -120,5 +123,5 @@
+     assert_eq!(CopySlot::default().lookup(0), None);
+     if !cfg!(replica) {
+-        assert!(13 * TOTAL + 5 * COPIES <= if LIGHT { 133120 } else { 508928 })
++        assert!(13 * TOTAL + 5 * COPIES <= if LIGHT { 133120 } else { 701952 })
+     }
+     for id in [0, 1, COPY_TAG] {
+@@ -134,5 +137,5 @@
+ #[test]
+ fn bank_boundaries() {
+-    for (k, (start, size)) in [(0, SHORT), (SHORT, SHORT), (2 * SHORT, LONG)]
++    for (k, (start, size)) in [(0, THREE), (THREE, FOUR), (BASE, LONG)]
+         .into_iter()
+         .enumerate()
