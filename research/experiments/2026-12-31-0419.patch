@@ -1,0 +1,112 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1144,8 +1144,47 @@
+ }
+
++struct PairRows(Vec<u16>);
++impl PairRows {
++    fn new() -> Self {
++        Self(vec![0; 65536 * 33])
++    }
++    fn get(&self, key: usize) -> &[u16] {
++        &self.0[key * 33..][..33]
++    }
++    fn observe(&mut self, key: usize, c: usize) {
++        let row = &mut self.0[key * 33..][..33];
++        if row[0] == 2048 {
++            for n in row.iter_mut() {
++                *n /= 2;
++            }
++        }
++        row[0] += 1;
++        row[1 + (c >> 4)] += 1;
++        row[17 + (c & 15)] += 1;
++    }
++}
++#[test]
++fn page_edges() {
++    let mut p = PairRows::new();
++    for k in (0..65536).rev() {
++        assert_eq!(p.get(k), &[0; 33]);
++        p.observe(k, k % 256);
++    }
++    for k in 0..65536 {
++        let r = p.get(k);
++        assert_eq!((r[0], r[1 + (k % 256 >> 4)], r[17 + (k & 15)]), (1, 1, 1));
++    }
++    let mut m = SymbolCounts::new(true);
++    for _ in 0..10000 {
++        m.observe(1, 2, 3);
++    }
++    let row = m.pairs.as_ref().unwrap().get(258);
++    assert_eq!(row[0], 1808);
++    assert_eq!(row[20], 1808);
++}
+ struct SymbolCounts {
+     symbols: Vec<[u16; 256]>,
+     marginals: Vec<ClassRow>,
+-    pairs: Option<Vec<ClassRow>>,
++    pairs: Option<PairRows>,
+ }
+
+@@ -1163,5 +1202,5 @@
+             symbols: vec![[0; 256]; 256],
+             marginals: vec![ClassRow::default(); 256],
+-            pairs: classes.then(|| vec![ClassRow::default(); 65536]),
++            pairs: classes.then(PairRows::new),
+         }
+     }
+@@ -1182,12 +1221,5 @@
+         self.marginals[f].record(c);
+         if let Some(pairs) = &mut self.pairs {
+-            let row = &mut pairs[f * 256 + o];
+-            if row.total == 2048 {
+-                row.total /= 2;
+-                for x in row.counts.iter_mut().flatten() {
+-                    *x /= 2;
+-                }
+-            }
+-            row.record(c);
++            pairs.observe(f * 256 + o, c);
+         }
+     }
+@@ -1199,9 +1231,9 @@
+         };
+         let m = &self.marginals[f];
+-        let row = &pairs[f * 256 + o];
++        let row = pairs.get(f * 256 + o);
+         let ratio = |axis: usize, group: usize| {
+             let marginal = u64::from(m.counts[axis][group]) + 16;
+-            let evidence = u64::from(row.counts[axis][group]) * (u64::from(m.total) + 256);
+-            (evidence + 32 * marginal) * 32768 / ((u64::from(row.total) + 32) * marginal)
++            let evidence = u64::from(row[1 + 16 * axis + group]) * (u64::from(m.total) + 256);
++            (evidence + 32 * marginal) * 32768 / ((u64::from(row[0]) + 32) * marginal)
+         };
+         base * (ratio(0, c >> 4) + ratio(1, c & 15))
+@@ -1224,6 +1256,6 @@
+             front_bias: vec![0; 65536],
+             older_bias: vec![0; 65536],
+-            history: vec![[0; 4]; 65536],
+-            symbol: (0..256u32)
++            history: vec![[0; 4]; if tensor { 65536 } else { 0 }],
++            symbol: (0..if tensor { 256u32 } else { 0 })
+                 .map(|i| {
+                     std::array::from_fn(|k| {
+@@ -1249,9 +1281,10 @@
+         let [f, o] = history.map(usize::from);
+         let [a, b] = candidates.map(usize::from);
+-        let row = &mut self.history[f * 256 + o];
++
+         let mut correction = self.front_bias[f * 256 + a] - self.front_bias[f * 256 + b]
+             + self.older_bias[o * 256 + a]
+             - self.older_bias[o * 256 + b];
+         if self.tensor {
++            let row = &self.history[f * 256 + o];
+             correction += (0..4)
+                 .map(|k| row[k] * (self.symbol[a][k] - self.symbol[b][k]))
+@@ -1278,4 +1311,5 @@
+             }
+             if self.tensor {
++                let row = &mut self.history[f * 256 + o];
+                 for (k, h) in row.iter_mut().enumerate() {
+                     let step = error * *h / 32768;

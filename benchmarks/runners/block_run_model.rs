@@ -1143,10 +1143,80 @@ struct ClassRow {
     total: u16,
 }
 
+// RFC 0420. Only the compact research build reserves row zero.
+#[cfg(not(compact_choice))]
+struct PairRows(Vec<ClassRow>);
+
+#[cfg(not(compact_choice))]
+impl PairRows {
+    fn new() -> Self {
+        Self(vec![ClassRow::default(); 65536])
+    }
+    fn get(&self, key: usize) -> &ClassRow {
+        &self.0[key]
+    }
+    fn touch(&mut self, key: usize) -> &mut ClassRow {
+        &mut self.0[key]
+    }
+}
+
+#[cfg(compact_choice)]
+struct PairRows {
+    ids: Vec<u32>,
+    rows: Vec<ClassRow>,
+}
+
+#[cfg(compact_choice)]
+impl PairRows {
+    fn new() -> Self {
+        let mut rows = Vec::with_capacity(65537);
+        rows.push(ClassRow::default());
+        Self {
+            ids: vec![0; 65536],
+            rows,
+        }
+    }
+    fn get(&self, key: usize) -> &ClassRow {
+        &self.rows[self.ids[key] as usize]
+    }
+    fn touch(&mut self, key: usize) -> &mut ClassRow {
+        if self.ids[key] == 0 {
+            self.rows.push(ClassRow::default());
+            self.ids[key] = (self.rows.len() - 1) as u32;
+        }
+        let i = self.ids[key] as usize;
+        &mut self.rows[i]
+    }
+}
+
+#[test]
+fn choice_rows_cover_every_key() {
+    let mut p = PairRows::new();
+    for k in (0..65536).rev() {
+        assert_eq!(p.get(k).total, 0);
+        p.touch(k).total = k as u16;
+    }
+    #[cfg(compact_choice)]
+    {
+        assert_eq!(p.rows.len(), 65537);
+        assert_eq!(p.rows[0].total, 0);
+    }
+    for k in 0..65536 {
+        assert_eq!(p.get(k).total, k as u16);
+    }
+    let mut m = SymbolCounts::new(true);
+    for _ in 0..10000 {
+        m.observe(1, 2, 3);
+    }
+    let row = m.pairs.as_ref().unwrap().get(258);
+    assert_eq!(row.total, 1808);
+    assert_eq!(row.counts[1][3], 1808);
+}
+
 struct SymbolCounts {
     symbols: Vec<[u16; 256]>,
     marginals: Vec<ClassRow>,
-    pairs: Option<Vec<ClassRow>>,
+    pairs: Option<PairRows>,
 }
 
 impl ClassRow {
@@ -1162,7 +1232,7 @@ impl SymbolCounts {
         Self {
             symbols: vec![[0; 256]; 256],
             marginals: vec![ClassRow::default(); 256],
-            pairs: classes.then(|| vec![ClassRow::default(); 65536]),
+            pairs: classes.then(PairRows::new),
         }
     }
 
@@ -1181,7 +1251,7 @@ impl SymbolCounts {
         row[c] += 1;
         self.marginals[f].record(c);
         if let Some(pairs) = &mut self.pairs {
-            let row = &mut pairs[f * 256 + o];
+            let row = pairs.touch(f * 256 + o);
             if row.total == 2048 {
                 row.total /= 2;
                 for x in row.counts.iter_mut().flatten() {
@@ -1198,7 +1268,7 @@ impl SymbolCounts {
             return base * 65536;
         };
         let m = &self.marginals[f];
-        let row = &pairs[f * 256 + o];
+        let row = pairs.get(f * 256 + o);
         let ratio = |axis: usize, group: usize| {
             let marginal = u64::from(m.counts[axis][group]) + 16;
             let evidence = u64::from(row.counts[axis][group]) * (u64::from(m.total) + 256);
@@ -1220,11 +1290,12 @@ struct RankChoice {
 impl RankChoice {
     fn new(profile: Profile) -> Self {
         let tensor = matches!(profile, Profile::ChoiceTensor);
+        let allocate = tensor || !cfg!(compact_choice);
         Self {
             front_bias: vec![0; 65536],
             older_bias: vec![0; 65536],
-            history: vec![[0; 4]; 65536],
-            symbol: (0..256u32)
+            history: vec![[0; 4]; if allocate { 65536 } else { 0 }],
+            symbol: (0..if allocate { 256u32 } else { 0 })
                 .map(|i| {
                     std::array::from_fn(|k| {
                         let h = (i + 1).wrapping_mul(2654435761).rotate_left(7 * k as u32);
@@ -1248,11 +1319,12 @@ impl RankChoice {
     ) -> bool {
         let [f, o] = history.map(usize::from);
         let [a, b] = candidates.map(usize::from);
-        let row = &mut self.history[f * 256 + o];
+
         let mut correction = self.front_bias[f * 256 + a] - self.front_bias[f * 256 + b]
             + self.older_bias[o * 256 + a]
             - self.older_bias[o * 256 + b];
         if self.tensor {
+            let row = &self.history[f * 256 + o];
             correction += (0..4)
                 .map(|k| row[k] * (self.symbol[a][k] - self.symbol[b][k]))
                 .sum::<i32>()
@@ -1277,6 +1349,7 @@ impl RankChoice {
                 table[offset + b] = (table[offset + b] - error / rate).clamp(-2048, 2048);
             }
             if self.tensor {
+                let row = &mut self.history[f * 256 + o];
                 for (k, h) in row.iter_mut().enumerate() {
                     let step = error * *h / 32768;
                     *h = (*h + error * (self.symbol[a][k] - self.symbol[b][k]) / 32768)

@@ -1,0 +1,222 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -328,4 +328,7 @@
+     #[cfg(disagreement_probe)]
+     fn end_length(&mut self, _symbol: u8, _length: usize) {}
++    fn pivot(&mut self) -> Option<usize> {
++        None
++    }
+     fn split(&mut self, _left: u8, _right: u8, _depth: usize) {}
+     fn completed(&mut self, _rank: usize, _length: usize, _byte: u8) {}
+@@ -823,4 +826,7 @@
+
+ impl<B: Bits> Bits for Calibrated<B> {
++    fn pivot(&mut self) -> Option<usize> {
++        self.raw.pivot()
++    }
+     fn split(&mut self, l: u8, r: u8, d: usize) {
+         self.raw.split(l, r, d);
+@@ -1472,4 +1478,45 @@
+         let mut prefix = 1;
+         for shift in (0..level).rev() {
++            if shift == 1 && !self.first && level < 8 {
++                if let Some(mut cut) = coder.pivot() {
++                    let mut lo = prefix * 4;
++                    let mut hi = lo + 4;
++                    while hi - lo > 1 {
++                        let depth = usize::from(hi - lo == 4);
++                        coder.context(
++                            256 + prefix,
++                            self.order[0],
++                            self.order[1],
++                            self.order[2],
++                            self.rank_log.min(3) * 4 + self.length_log.min(3),
++                        );
++                        coder.split(self.order[cut - 1], self.order[cut], depth);
++                        let general = &mut self.rank_bits[context * 512 + prefix];
++                        let bit = if let Some(model) = self.choice.as_mut().filter(|_| hi - lo == 2)
++                        {
++                            model.bit(
++                                coder,
++                                general,
++                                [self.order[0], self.order[1]],
++                                [self.order[lo], self.order[lo + 1]],
++                                value >= cut,
++                            )
++                        } else {
++                            coder.bit(general, value >= cut)
++                        };
++                        prefix = prefix * 2 + usize::from(bit);
++                        if bit {
++                            lo = cut;
++                        } else {
++                            hi = cut;
++                        }
++                        if hi - lo > 1 {
++                            cut = coder.pivot().unwrap();
++                        }
++                    }
++                    self.rank_log = level;
++                    return lo;
++                }
++            }
+             coder.context(
+                 256 + (prefix & 255),
+@@ -1951,5 +1998,17 @@
+             }),
+             (Profile::RankSwitch, {
+-                if cfg!(short_key) {
++                if cfg!(shape_prior) {
++                    &[
++                        248, 242, 205, 32, 80, 84, 42, 5, 138, 142, 0, 238, 121, 226, 24, 96,
++                    ][..]
++                } else if cfg!(shape_bit) {
++                    &[
++                        248, 242, 205, 32, 80, 84, 42, 5, 138, 142, 0, 238, 121, 226, 24, 96,
++                    ][..]
++                } else if cfg!(shape_both) {
++                    &[
++                        248, 242, 205, 32, 80, 84, 42, 5, 138, 142, 0, 238, 121, 226, 24, 96,
++                    ][..]
++                } else if cfg!(short_key) {
+                     &[
+                         248, 242, 204, 246, 15, 84, 21, 17, 51, 88, 84, 200, 128, 119, 27, 64,
+--- a/benchmarks/runners/run_mix.rs
++++ b/benchmarks/runners/run_mix.rs
+@@ -25,4 +25,8 @@
+ }
+ impl<B: Bits> Bits for Wrapper<B> {
++    fn pivot(&mut self) -> Option<usize> {
++        let m = self.mix.as_mut()?.mass.as_mut()?;
++        m.pivot()
++    }
+     fn context(&mut self, tag: usize, f: u8, o: u8, t: u8, g: usize) {
+         if let Some(m) = &mut self.mix {
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -7,5 +7,5 @@
+ const MASK: usize = 65535;
+ const N: usize = if cfg!(three) { 12 } else { 16 };
+-const WIDTH: usize = 56;
++const WIDTH: usize = 57;
+ #[derive(Clone, Copy, Default)]
+ #[cfg_attr(aligned, repr(align(8)))]
+@@ -190,8 +190,72 @@
+     lo: usize,
+     hi: usize,
++    cut: Option<usize>,
++    splits: [u64; 4],
+     remaining: [u32; 20],
+ }
+
++fn divide(w: &[u32]) -> usize {
++    let mid = w.len() / 2;
++    let total = w.iter().sum::<u32>();
++    let gap = |i: usize| (2 * w[..i].iter().sum::<u32>()).abs_diff(total);
++    let mut cut = mid;
++    for i in 1..w.len() {
++        if gap(i) < gap(cut) {
++            cut = i;
++        }
++    }
++    cut
++}
++
++#[test]
++fn quartet_bounds() {
++    assert_eq!(divide(&[1, 1, 1, 1]), 2);
++    assert_eq!(divide(&[3, 1, 1, 1]), 1);
++    assert_eq!(divide(&[1, 1, 1, 3]), 3);
++    assert_eq!(divide(&[1, 1, 1]), 1);
++    for n in 2..=4 {
++        for x in 0u32..256 {
++            let w: [u32; 4] = std::array::from_fn(|i| 1 + ((x >> (2 * i)) & 3u32));
++            let w = &w[..n];
++            let k = divide(w);
++            assert!((1..n).contains(&k));
++            let gap = |i| {
++                w[..i]
++                    .iter()
++                    .sum::<u32>()
++                    .abs_diff(w[i..].iter().sum::<u32>())
++            };
++            assert!((1..n).all(|i| gap(k) <= gap(i)));
++        }
++    }
++}
++
+ impl RankMass {
++    pub(super) fn pivot(&mut self) -> Option<usize> {
++        if self.switch.is_none() {
++            return None;
++        }
++        let n = self.hi - self.lo;
++        let mut k = n / 2;
++        if n > 2 && !cfg!(equal_cut) {
++            let mut w = [0; 4];
++            for (v, &b) in w.iter_mut().zip(&self.order[self.lo..self.hi]) {
++                let s = b as usize;
++                *v = 1 + if cfg!(pair_cut) {
++                    self.pairs[256 * self.order[0] as usize + s][2]
++                } else {
++                    self.freq[s][if cfg!(wide_cut) { 7 } else { 3 }]
++                };
++            }
++            k = divide(&w[..n]);
++        }
++        self.splits[n - 2] += 1;
++        if n == 4 && k != 2 {
++            self.splits[3] += 1;
++        }
++        self.cut = Some(self.lo + k);
++        self.cut
++    }
++
+     pub(super) fn new(switch: bool) -> Self {
+         let mut row = [0; WIDTH];
+@@ -229,4 +293,6 @@
+             lo: 1,
+             hi: 256,
++            cut: None,
++            splits: [0; 4],
+             remaining: [0; 20],
+         }
+@@ -480,10 +546,23 @@
+             (2 * self.lo).min(self.hi)
+         } else {
+-            (self.lo + self.hi) / 2
++            self.cut.take().unwrap_or((self.lo + self.hi) / 2)
+         };
+         let left = if rank { self.left(mid) } else { [0; 20] };
++        let skew = rank && tag >= 256 && self.hi - mid != mid - self.lo;
++        if skew && (cfg!(shape_bit) || cfg!(shape_both)) {
++            x[56] = if mid - self.lo > self.hi - mid {
++                256
++            } else {
++                -256
++            };
++        }
+         if rank {
+             for i in 0..20 {
+-                let odds = (4096 * u64::from(left[i]) + 2048) / (u64::from(self.remaining[i]) + 1);
++                let prior = if skew && (cfg!(shape_prior) || cfg!(shape_both)) {
++                    4096 * (mid - self.lo) as u64 / (self.hi - self.lo) as u64
++                } else {
++                    2048
++                };
++                let odds = (4096 * u64::from(left[i]) + prior) / (u64::from(self.remaining[i]) + 1);
+                 x[i + 20] = log[odds as usize] / 2;
+             }
+@@ -752,2 +831,12 @@
+     }
+ }
++
++#[cfg(not(shadow))]
++impl Drop for RankMass {
++    fn drop(&mut self) {
++        eprintln!(
++            "quartets {} {} {} {}",
++            self.splits[0], self.splits[1], self.splits[2], self.splits[3]
++        );
++    }
++}
