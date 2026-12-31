@@ -28,6 +28,8 @@ jobs:
         run: |
           rustc --edition 2024 --cfg disagreement_probe --test benchmarks/runners/block_run_model.rs -o block-run-tests.exe
           ./block-run-tests.exe
+          rustc --edition 2024 --cfg compact_choice --cfg disagreement_probe --test benchmarks/runners/block_run_model.rs -o compact-choice-tests.exe
+          ./compact-choice-tests.exe choice_rows_cover_every_key interval_correction_vectors recurrent_profiles_agree_across_count_rescaling run_profiles_restore_edge_symbols_and_long_runs
 
       - name: Test compact sorting and wide stream framing
         shell: bash

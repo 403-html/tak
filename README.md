@@ -47,7 +47,8 @@ Combining three recent run lengths with prediction confidence
 saved 8,103 bytes over
 [DM02](research/experiments/2026-12-31-structure.md#6-full-enwik9).
 DT04 encoded at 0.721 MB/s and restored every byte at 1.316 MB/s
-in one full trial. See the [coding cost breakdown](research/experiments/2026-12-31-order.md#2-full-decision-costs).
+in one full trial. See the [coding cost breakdown](research/experiments/2026-12-31-order.md#2-full-decision-costs)
+and [worker memory measurements](research/experiments/2026-12-31-quartets.md#5-full-column-check).
 
 For files up to 1 MiB, [NRETAIN](research/experiments/2026-12-19-retention.md)
 beat lrzip with ZPAQ on all 29 Calgary and Canterbury file sizes.
