@@ -71,9 +71,9 @@
 </section>
 <section class="panel" id="method">
 <h2>Methodology</h2>
-<p>TAK AUTO11 is a size-first research encoder. It saves 4,060 bytes on Calgary over AUTO10. DM02 saves 41,500 bytes on enwik9 over DB96. It adjusts probabilities using the last four run lengths. The public CLI uses a different format. Both outputs restored every byte exactly. File sizes include headers and required metadata. Executables are excluded.</p>
+<p>TAK AUTO11 is a size-first research encoder. It saves 4,060 bytes on Calgary over AUTO10. DT04 saves 8,103 bytes on enwik9 over DM02. It combines three recent run lengths with prediction confidence. The public CLI uses a different format. Both outputs restored every byte exactly. File sizes include headers and required metadata. Executables are excluded.</p>
 <p>enwik9 is one 1,000,000,000-byte file. Calgary totals 18 independently encoded files. Speeds use original bytes per second. Peak RAM is the higher of the encode and decode process peaks. It excludes temporary storage.</p>
-<p>Hosts and limits vary. TAK times include selection and exclude external byte comparison. Calgary uses medians of five measured rounds after warm-up. DM02 rates use one encode and one compact decode of the same archive with two entropy workers and a shared 1 GB budget. Encoding took 17.8% longer and decoding took 19.9% longer than the previous DB96 trial. Both timings include the sorted-data checksum scan. RAM shows the largest individual child peak. The xz references include verification. Compare speeds with care.</p>
+<p>Hosts and limits vary. TAK times include selection and exclude external byte comparison. Calgary uses medians of five measured rounds after warm-up. DT04 rates use one encode and one compact decode of the same archive with two entropy workers and a shared 1 GB budget. Encoding took 7.3% less time and decoding took 9.0% less than the previous DM02 trial. Both timings include the sorted-data checksum scan. RAM shows the largest individual child peak. The xz references include verification. Compare speeds with care.</p>
 <p>ZPAQ max6 is the last local comparator. <a href="https://github.com/403-html/tak/blob/main/benchmarks/reports/2026-12-03-general-purpose-checkpoints.md#published-specialist-references">Published specialist results</a> are listed separately.</p>
 <div id="links"></div>
 </section>
