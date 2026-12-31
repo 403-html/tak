@@ -1,0 +1,83 @@
+--- a/benchmarks/runners/run_mix.rs
++++ b/benchmarks/runners/run_mix.rs
+@@ -204,14 +204,26 @@
+             logistic(raw, expected, x, &mut self.weights[group], &self.inv)
+         };
+-        for j in idx {
+-            let row = &mut self.counts[j];
+-            let i = usize::from(bit);
+-            if row[i] == 255 {
+-                *row = row.map(|v| v.div_ceil(2));
+-            }
+-            row[i] += 1;
+-            if row[1 - i] > 5 {
+-                row[1 - i] = 3 + row[1 - i] / 2;
++        let mut update = |i: usize| {
++            for j in idx {
++                let row = &mut self.counts[j];
++                if cfg!(direct) {
++                    if row[i] == 255 {
++                        *row = row.map(|v| v.div_ceil(2));
++                    }
++                    row[i] += 1;
++                    if row[1 - i] > 5 {
++                        row[1 - i] = 3 + row[1 - i] / 2;
++                    }
++                } else {
++                    transition(row, i);
++                }
+             }
++        };
++        if cfg!(split_index) {
++            update(usize::from(bit));
++        } else if bit {
++            update(1);
++        } else {
++            update(0);
+         }
+
+@@ -219,4 +231,44 @@
+     }
+ }
++
++const fn counters() -> ([u8; 256], [[u8; 256]; 2]) {
++    let mut hit = [0; 256];
++    let mut other = [[0; 256]; 2];
++    let mut i = 0;
++    while i < 256 {
++        let v = i as u8;
++        hit[i] = if v == 255 { 129 } else { v + 1 };
++        let h = v.div_ceil(2);
++        other[0][i] = if v > 5 { 3 + v / 2 } else { v };
++        other[1][i] = if h > 5 { 3 + h / 2 } else { h };
++        i += 1;
++    }
++    (hit, other)
++}
++static NEXT: ([u8; 256], [[u8; 256]; 2]) = counters();
++#[inline]
++fn transition(row: &mut [u8; 2], i: usize) {
++    let h = row[i] as usize;
++    row[1 - i] = NEXT.1[usize::from(h == 255)][row[1 - i] as usize];
++    row[i] = NEXT.0[h];
++}
++#[test]
++fn transition_matches() {
++    for k in 0..=u16::MAX {
++        for i in [0, 1] {
++            let mut r = k.to_le_bytes();
++            let mut expected = r;
++            if expected[i] == 255 {
++                expected = expected.map(|v| v.div_ceil(2));
++            }
++            expected[i] += 1;
++            if expected[1 - i] > 5 {
++                expected[1 - i] = 3 + expected[1 - i] / 2;
++            }
++            transition(&mut r, i);
++            assert_eq!(r, expected);
++        }
++    }
++}
+
+ fn logistic<const M: usize>(

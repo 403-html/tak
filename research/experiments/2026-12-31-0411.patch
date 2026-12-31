@@ -1,0 +1,64 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1951,5 +1951,21 @@
+             }),
+             (Profile::RankSwitch, {
+-                if cfg!(short_key) {
++                if cfg!(return_key) {
++                    &[
++                        248, 242, 205, 32, 80, 239, 170, 131, 232, 128, 169, 62, 13, 7, 234, 64,
++                    ][..]
++                } else if cfg!(error_key) {
++                    &[
++                        248, 242, 205, 32, 80, 239, 38, 50, 189, 62, 7, 136, 98, 117, 12, 224,
++                    ][..]
++                } else if cfg!(pool_key) {
++                    &[
++                        248, 242, 205, 32, 80, 84, 42, 5, 138, 142, 0, 238, 121, 226, 24, 96,
++                    ][..]
++                } else if cfg!(cycle_two) {
++                    &[
++                        248, 242, 205, 32, 80, 239, 171, 107, 24, 42, 16, 200, 222, 32, 170, 224,
++                    ][..]
++                } else if cfg!(short_key) {
+                     &[
+                         248, 242, 204, 246, 15, 84, 21, 17, 51, 88, 84, 200, 128, 119, 27, 64,
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -17,4 +17,5 @@
+     cursor: [usize; 32],
+     residual: Vec<Cell>,
++    returns: u8,
+     runs: u8,
+     misses: [u8; 32],
+@@ -63,4 +64,5 @@
+                 8192
+             ],
++            returns: 0,
+             runs: 0,
+             misses: [0; 32],
+@@ -159,7 +161,24 @@
+                 runs
+             };
++            let key = if group == 0 {
++                let suffix = if cfg!(return_key) {
++                    usize::from(self.returns) & 3
++                } else if cfg!(error_key) {
++                    usize::from(self.misses[0]) & 3
++                } else if cfg!(cycle_two) {
++                    j & 3
++                } else {
++                    0
++                };
++                (key & 0xcf) | (suffix << 4)
++            } else {
++                key
++            };
+             let r = &mut self.residual[group * 256 + key];
+             let bit = raw.bit(&mut { r.predict(original, 1) }, expected);
+             r.update(original, !bit, 1);
++            if group == 0 {
++                self.returns = (self.returns << 1) | u8::from(bit);
++            }
+             self.misses[group] = (self.misses[group] << 1) | u8::from(bit != (original < 2048));
+             c.update(q, !bit, 1);
