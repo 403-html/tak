@@ -1,0 +1,15 @@
+--- a/benchmarks/runners/token_sort.rs
++++ b/benchmarks/runners/token_sort.rs
+@@ -83,4 +83,12 @@
+         .sort_unstable_by_key(|&(w, k)| (std::cmp::Reverse((w.len() - 1) * k - w.len() - 2), w));
+     let unused = (0..=255u8).filter(|&b| !occupied[b as usize]);
++    candidates.truncate(unused.clone().count().min(255));
++    match std::env::var("TAK_ORDER").as_deref() {
++        Ok("Lex") => candidates.sort_unstable_by_key(|&(w, _)| w),
++        Ok("Ending") => candidates.sort_unstable_by(|a, b| a.0.iter().rev().cmp(b.0.iter().rev())),
++        Ok("Count") => candidates.sort_unstable_by_key(|&(w, n)| (std::cmp::Reverse(n), w)),
++        Ok("Reverse") => candidates.reverse(),
++        _ => {}
++    }
+     let mut dict: Words = vec![vec![]; 4096];
+     let mut header = Vec::from(*b"DT04");

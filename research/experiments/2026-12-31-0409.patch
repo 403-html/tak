@@ -1,0 +1,33 @@
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -67,5 +67,5 @@
+             hot: 64,
+             #[cfg(decision_cost)]
+-            costs: vec![[0; 4097]; 32],
++            costs: vec![[0; 4097]; 160],
+             #[cfg(expert_envelope)]
+             tally: [[0; 4097]; 3],
+@@ -160,5 +160,11 @@
+             };
+             let r = &mut self.residual[group * 256 + key];
+-            let bit = raw.bit(&mut { r.predict(original, 1) }, expected);
++            let final_q = r.predict(original, 1);
++            let bit = raw.bit(&mut { final_q }, expected);
++            #[cfg(decision_cost)]
++            for (stage, zero) in [p, coded, q, original, final_q].into_iter().enumerate() {
++                let mass = if bit { 4096 - zero } else { zero };
++                self.costs[32 * stage + group][usize::from(mass)] += 1;
++            }
+             r.update(original, !bit, 1);
+             self.misses[group] = (self.misses[group] << 1) | u8::from(bit != (original < 2048));
+@@ -198,10 +204,4 @@
+             };
+         }
+-        #[cfg(decision_cost)]
+-        {
+-            // RFC 0304. Count only the final probability of the decoded outcome.
+-            let mass = if bit { 4096 - coded } else { coded };
+-            self.costs[group][usize::from(mass)] += 1;
+-        }
+         // RFC 0275. Only inspect the outcome after the real coder commits it.
+         #[cfg(expert_envelope)]

@@ -1,0 +1,41 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1951,5 +1951,21 @@
+             }),
+             (Profile::RankSwitch, {
+-                if cfg!(short_key) {
++                if cfg!(learn_only) {
++                    &[
++                        248, 242, 205, 32, 80, 84, 42, 5, 138, 142, 0, 238, 121, 226, 24, 32,
++                    ][..]
++                } else if cfg!(read_only) {
++                    &[
++                        248, 242, 205, 32, 80, 84, 42, 5, 138, 142, 0, 238, 121, 226, 24, 96,
++                    ][..]
++                } else if cfg!(neither) {
++                    &[
++                        248, 242, 205, 32, 80, 84, 42, 5, 138, 142, 0, 238, 121, 226, 24, 56,
++                    ][..]
++                } else if cfg!(learn_grad) {
++                    &[
++                        248, 242, 205, 32, 80, 84, 42, 5, 138, 142, 0, 238, 121, 226, 14,
++                    ][..]
++                } else if cfg!(short_key) {
+                     &[
+                         248, 242, 204, 246, 15, 84, 21, 17, 51, 88, 84, 200, 128, 119, 27, 64,
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -178,8 +178,11 @@
+                 bit
+             }
++            _ if group == 16 && (cfg!(learn_only) || cfg!(neither) || cfg!(learn_grad)) => {
++                correct(p)
++            }
+             _ => correct(coded),
+         };
+-        if let Some(a) = emission {
+-            self.hot = if cfg!(adaptive) || cfg!(matched) {
++        if let Some(a) = emission.filter(|_| group != 16 || !(cfg!(read_only) || cfg!(neither))) {
++            self.hot = if cfg!(learn_grad) {
+                 let y = if bit { 0 } else { 4096 };
+                 (self.hot as i64 + (y - i64::from(coded)) * (i64::from(a) - i64::from(p)) / 256)

@@ -1,0 +1,40 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -193,4 +193,30 @@
+ }
+
++#[inline]
++fn interval_odds(i: usize, left: u32, total: u32, rates: &[u64]) -> u64 {
++    let n = 4096 * u64::from(left) + 2048;
++    if i == 7 || i == 11 || !(cfg!(gradient_short) || cfg!(posterior_short)) {
++        n / (u64::from(total) + 1)
++    } else {
++        (n * rates[total as usize]) >> 48
++    }
++}
++
++#[test]
++fn reciprocal_bounds() {
++    let m = RankMass::new(true);
++    for t in 0..=32768u32 {
++        for a in [0, t / 3, t / 2, t.saturating_sub(1), t] {
++            assert_eq!(
++                interval_odds(0, a, t, &m.rates),
++                (4096 * u64::from(a) + 2048) / (u64::from(t) + 1)
++            );
++        }
++    }
++    for i in [7, 11] {
++        assert_eq!(interval_odds(i, 125_000_000, 125_000_000, &m.rates), 4095);
++    }
++}
++
+ impl RankMass {
+     pub(super) fn new(switch: bool) -> Self {
+@@ -485,5 +511,5 @@
+         if rank {
+             for i in 0..20 {
+-                let odds = (4096 * u64::from(left[i]) + 2048) / (u64::from(self.remaining[i]) + 1);
++                let odds = interval_odds(i, left[i], self.remaining[i], &self.rates);
+                 x[i + 20] = log[odds as usize] / 2;
+             }
