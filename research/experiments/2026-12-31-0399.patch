@@ -1,0 +1,27 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1951,5 +1951,13 @@
+             }),
+             (Profile::RankSwitch, {
+-                if cfg!(rotate) {
++                if cfg!(rank_only) {
++                    &[
++                        248, 242, 205, 179, 129, 4, 137, 69, 33, 236, 195, 72, 178, 251, 68, 64,
++                    ][..]
++                } else if cfg!(length_only) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 33, 43, 164, 154, 51, 204, 117, 64,
++                    ][..]
++                } else if cfg!(rotate) {
+                     &[
+                         248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -121,4 +121,7 @@
+         self.cursor[group] = (j + 1) & 15;
+         let mut correct = |q: u16| {
++            if (cfg!(rank_only) && group >= 16) || (cfg!(length_only) && group < 16) {
++                return raw.bit(&mut { q }, expected);
++            }
+             let bin = if cfg!(bins) {
+                 usize::from(q) >> 8

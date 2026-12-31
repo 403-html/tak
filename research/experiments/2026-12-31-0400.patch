@@ -1,0 +1,87 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1939,17 +1939,60 @@
+         let input = b"abracadabra! abracadabra!";
+         for (profile, payload) in [
+-            (
+-                Profile::SplitJoint,
+-                &[
+-                    248, 242, 230, 143, 94, 234, 52, 141, 141, 91, 46, 62, 209, 203, 71, 105, 128,
+-                ][..],
+-            ),
++            (Profile::SplitJoint, {
++                if cfg!(half_step) {
++                    &[
++                        248, 242, 217, 79, 61, 224, 49, 27, 137, 224, 112, 41, 101, 159, 253, 26,
++                        192,
++                    ][..]
++                } else if cfg!(limit_step) {
++                    &[
++                        248, 242, 230, 143, 94, 234, 52, 141, 141, 91, 46, 62, 209, 203, 71, 105,
++                        128,
++                    ][..]
++                } else if cfg!(tight_step) {
++                    &[
++                        248, 242, 230, 143, 96, 72, 113, 143, 129, 188, 94, 220, 144, 178, 132,
++                        159, 128,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 230, 143, 94, 234, 52, 141, 141, 91, 46, 62, 209, 203, 71, 105,
++                        128,
++                    ][..]
++                }
++            }),
+             (Profile::RankMass, {
+-                &[
+-                    248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
+-                ][..]
++                if cfg!(half_step) {
++                    &[
++                        248, 242, 205, 166, 6, 105, 2, 190, 54, 63, 3, 33, 217, 208, 79, 55, 128,
++                    ][..]
++                } else if cfg!(limit_step) {
++                    &[
++                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
++                    ][..]
++                } else if cfg!(tight_step) {
++                    &[
++                        248, 242, 204, 152, 19, 252, 223, 82, 60, 134, 176, 19, 158, 74, 148, 189,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 204, 152, 18, 150, 65, 254, 39, 130, 127, 188, 174, 142, 117, 153,
++                    ][..]
++                }
+             }),
+             (Profile::RankSwitch, {
+-                if cfg!(rotate) {
++                if cfg!(half_step) {
++                    &[
++                        248, 242, 206, 60, 238, 5, 46, 86, 213, 133, 240, 63, 75, 153, 90, 96,
++                    ][..]
++                } else if cfg!(limit_step) {
++                    &[
++                        248, 242, 205, 179, 129, 4, 137, 69, 56, 252, 61, 87, 107, 169, 55, 0,
++                    ][..]
++                } else if cfg!(tight_step) {
++                    &[
++                        248, 242, 205, 179, 130, 46, 169, 51, 102, 52, 16, 95, 88, 25, 50, 160,
++                    ][..]
++                } else if cfg!(rotate) {
+                     &[
+                         248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
+--- a/benchmarks/runners/run_mix.rs
++++ b/benchmarks/runners/run_mix.rs
+@@ -243,4 +243,11 @@
+ fn train<const M: usize>(w: &mut [i32; M], x: &[i32; M], q: u16, bit: bool) {
+     let err = if bit { 0 } else { 4096 } - i32::from(q);
++    let err = if cfg!(half_step) {
++        err / 2
++    } else {
++        let limit: i64 = if cfg!(tight_step) { 1 << 22 } else { 1 << 24 };
++        let energy: i64 = x.iter().map(|&v| i64::from(v) * i64::from(v)).sum();
++        (i64::from(err) * limit / limit.max(energy)) as i32
++    };
+     for (a, &b) in w.iter_mut().zip(x) {
+         *a = (*a + err * b / 16384).clamp(-262144, 262144);

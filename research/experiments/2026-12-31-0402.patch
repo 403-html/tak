@@ -1,0 +1,86 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1951,5 +1951,21 @@
+             }),
+             (Profile::RankSwitch, {
+-                if cfg!(rotate) {
++                if cfg!(phase_middle) {
++                    &[
++                        248, 242, 205, 179, 129, 4, 137, 69, 56, 252, 61, 87, 107, 169, 55, 0,
++                    ][..]
++                } else if cfg!(run_middle) {
++                    &[
++                        248, 242, 204, 246, 15, 84, 21, 17, 51, 88, 84, 200, 128, 119, 27, 64,
++                    ][..]
++                } else if cfg!(phase_guard) {
++                    &[
++                        248, 242, 205, 179, 129, 4, 137, 69, 56, 252, 61, 87, 107, 169, 55, 0,
++                    ][..]
++                } else if cfg!(run_guard) {
++                    &[
++                        248, 242, 205, 179, 129, 17, 50, 207, 187, 56, 145, 3, 7, 69, 187, 224,
++                    ][..]
++                } else if cfg!(rotate) {
+                     &[
+                         248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -16,4 +16,7 @@
+     bias: Vec<Cell>,
+     cursor: [usize; 32],
++    residual: Vec<Cell>,
++    runs: u8,
++    misses: [u8; 32],
+     hot: u64,
+     #[cfg(decision_cost)]
+@@ -49,4 +52,17 @@
+             bias: vec![Cell::default(); 512],
+             cursor: [0; 32],
++            residual: vec![
++                Cell {
++                    error: 0,
++                    variance: if cfg!(run_middle) || cfg!(phase_middle) {
++                        1 << 30
++                    } else {
++                        1 << 34
++                    }
++                };
++                8192
++            ],
++            runs: 0,
++            misses: [0; 32],
+             hot: 64,
+             #[cfg(decision_cost)]
+@@ -76,4 +92,5 @@
+         let survival = if cfg!(rare) { 49152 } else { 61440 };
+         self.hot = entry + (((survival - entry) * self.hot) >> 16);
++        self.runs = (self.runs << 2) | len.max(1).ilog2().min(3) as u8;
+         let v = len as u64 + 1;
+         let k = v.ilog2();
+@@ -119,5 +136,5 @@
+         let coded = emission.map_or(p, |a| mix(self.hot, a, p));
+         let j = self.cursor[group];
+-        self.cursor[group] = (j + 1) & 15;
++        self.cursor[group] = (j + 1) & 255;
+         let mut correct = |q: u16| {
+             let bin = if cfg!(bins) {
+@@ -129,5 +146,18 @@
+             };
+             let c = &mut self.bias[16 * group + bin];
+-            let bit = raw.bit(&mut { c.predict(q, 1) }, expected);
++            let original = c.predict(q, 1);
++            let key = if cfg!(run_middle) || cfg!(run_guard) {
++                usize::from(self.runs)
++            } else if cfg!(front_key) {
++                f
++            } else if cfg!(miss_key) {
++                usize::from(self.misses[group])
++            } else {
++                j
++            };
++            let r = &mut self.residual[group * 256 + key];
++            let bit = raw.bit(&mut { r.predict(original, 1) }, expected);
++            r.update(original, !bit, 1);
++            self.misses[group] = (self.misses[group] << 1) | u8::from(bit != (original < 2048));
+             c.update(q, !bit, 1);
+             bit
