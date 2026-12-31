@@ -1,0 +1,61 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -511,4 +511,5 @@
+             }
+         }
++        let mut support = 0;
+         if rank {
+             for k in 0..3 {
+@@ -521,4 +522,7 @@
+                     }
+                 }
++                if k == 0 {
++                    support = n;
++                }
+                 x[53 + k] = log[(4096 * l + 2048) / (n + 1)] / 2;
+             }
+@@ -538,4 +542,5 @@
+         let bit = if let Some(model) = &mut self.switch {
+             let q = estimate(&self.weights[group], &x, inv);
++            model.support = support;
+             model.copy_bit = self.forecast.and_then(|(s, single)| {
+                 if rank {
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -13,5 +13,7 @@
+ pub(super) struct Switch {
+     pub(super) copy_bit: Option<bool>,
+-    cells: [Cell; 2],
++    cells: [Cell; 4],
++    pub(super) support: usize,
++    phase: [bool; 2],
+     hot: u64,
+     #[cfg(decision_cost)]
+@@ -44,5 +46,7 @@
+         Self {
+             copy_bit: None,
+-            cells: [Cell::default(); 2],
++            cells: [Cell::default(); 4],
++            support: 0,
++            phase: [false; 2],
+             hot: 64,
+             #[cfg(decision_cost)]
+@@ -117,7 +121,17 @@
+             Some(v) if site[0] < 512 && base[53] != 0 => {
+                 let oppose = (base[53] < 0) != v;
+-                let cell = &mut self.cells[usize::from(cfg!(divided) && oppose)];
++
+                 let sign = if cfg!(signed_vote) && oppose { -1 } else { 1 };
+                 let q = if v { 4096 - coded } else { coded };
++                let i = usize::from(oppose);
++                let high = if cfg!(history_cut) {
++                    self.support >= 4
++                } else if cfg!(confidence_cut) {
++                    q >= 3072
++                } else {
++                    self.phase[i]
++                };
++                self.phase[i] = !self.phase[i];
++                let cell = &mut self.cells[2 * i + usize::from(high)];
+                 let adjusted = cell.predict(q, sign);
+                 let mut zero = if v { 4096 - adjusted } else { adjusted };
