@@ -1,8 +1,17 @@
 name: CI
 
 on:
-  push:
   pull_request:
+    paths-ignore:
+      - README.md
+      - docs/rfcs/**
+      - research/experiments/**
+      - benchmarks/reports/**
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
