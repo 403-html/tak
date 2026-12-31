@@ -1,0 +1,102 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1951,5 +1951,21 @@
+             }),
+             (Profile::RankSwitch, {
+-                if cfg!(phase_middle) {
++                if cfg!(break_phase) {
++                    &[
++                        248, 242, 204, 246, 15, 84, 21, 17, 51, 88, 84, 200, 128, 119, 27, 64,
++                    ][..]
++                } else if cfg!(invert_phase) {
++                    &[
++                        248, 242, 204, 246, 15, 84, 21, 17, 51, 88, 84, 200, 128, 119, 27, 128,
++                    ][..]
++                } else if cfg!(break_grad) {
++                    &[
++                        248, 242, 204, 246, 15, 84, 21, 17, 51, 88, 84, 200, 128, 119, 20,
++                    ][..]
++                } else if cfg!(fixed_grad) {
++                    &[
++                        248, 242, 204, 246, 15, 84, 21, 17, 51, 88, 84, 200, 128, 119, 20,
++                    ][..]
++                } else if cfg!(phase_middle) {
+                     &[
+                         248, 242, 205, 179, 129, 4, 137, 69, 56, 252, 61, 87, 107, 169, 55, 0,
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -131,4 +131,10 @@
+                 assert_eq!(entry.lookup(id), Some((s, flag)));
+                 assert_eq!(entry.lookup(id ^ 1), None);
++                for phase in 0..4 {
++                    let mut tagged = entry;
++                    tagged.0[4] |= phase << 6;
++                    assert_eq!(tagged.lookup(id), Some((s, flag)));
++                    assert_eq!(tagged.0[4] >> 6, phase);
++                }
+             }
+         }
+@@ -172,4 +178,5 @@
+     hits: [u64; 4],
+     copies: Vec<CopySlot>,
++    phase: Option<u8>,
+     forecast: Option<(u8, bool)>,
+     table: Vec<Entry>,
+@@ -211,4 +218,5 @@
+             hits: [0; 4],
+             copies: vec![CopySlot::default(); COPIES],
++            phase: None,
+             forecast: None,
+             table: vec![Entry::default(); TOTAL],
+@@ -328,4 +336,5 @@
+                     }
+                     self.copies[j] = CopySlot::new(id, symbol, len == 1);
++                    self.copies[j].0[4] |= ((self.runs & 3) as u8) << 6;
+                 }
+                 #[cfg(shadow)]
+@@ -391,4 +400,5 @@
+             }
+         }
++        let mut phase = None;
+         self.forecast = if COPIES == 0 {
+             let e = self.recent[2];
+@@ -398,10 +408,19 @@
+             let j = copy_set(key);
+             let id = tag(key, 2) & COPY_TAG;
+-            self.copies[j]
+-                .lookup(id)
+-                .or_else(|| self.copies[j + 1].lookup(id))
++            self.copies[j..j + 2].iter().find_map(|slot| {
++                let found = slot.lookup(id)?;
++                phase = Some(slot.0[4] >> 6);
++                Some(found)
++            })
+         } else {
+             None
+         };
++        if let (Some(model), Some(last), Some(now)) = (&mut self.switch, self.phase, phase) {
++            let jump = now != ((last + 1) & 3);
++            if !cfg!(fixed_grad) && (jump != cfg!(invert_phase)) {
++                model.discount();
++            }
++        }
++        self.phase = phase;
+         if ADMIT && self.recent[2].n() == 0 {
+             if let Some((s, single)) = self.forecast {
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -84,4 +84,7 @@
+     }
+
++    pub(super) fn discount(&mut self) {
++        self.hot = 16 + (self.hot - 16) / 2;
++    }
+     pub(super) fn observe(&mut self, s: usize, len: usize) {
+         let entry = if cfg!(persist) || cfg!(matched) {
+@@ -178,5 +181,5 @@
+         };
+         if let Some(a) = emission {
+-            self.hot = if cfg!(adaptive) || cfg!(matched) {
++            self.hot = if cfg!(break_grad) || cfg!(fixed_grad) {
+                 let y = if bit { 0 } else { 4096 };
+                 (self.hot as i64 + (y - i64::from(coded)) * (i64::from(a) - i64::from(p)) / 256)

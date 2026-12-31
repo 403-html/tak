@@ -1,0 +1,50 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1951,5 +1951,21 @@
+             }),
+             (Profile::RankSwitch, {
+-                if cfg!(phase_middle) {
++                if cfg!(short_key) {
++                    &[
++                        248, 242, 204, 246, 15, 84, 21, 17, 51, 88, 84, 200, 128, 119, 27, 64,
++                    ][..]
++                } else if cfg!(rotate_key) {
++                    &[
++                        248, 242, 205, 179, 129, 4, 137, 69, 56, 252, 61, 87, 107, 169, 52, 160,
++                    ][..]
++                } else if cfg!(pair_key) {
++                    &[
++                        248, 242, 205, 114, 203, 141, 247, 215, 147, 132, 121, 36, 54, 39, 130, 0,
++                    ][..]
++                } else if cfg!(triple_key) {
++                    &[
++                        248, 242, 205, 32, 80, 84, 42, 5, 138, 142, 0, 238, 121, 226, 24, 96,
++                    ][..]
++                } else if cfg!(phase_middle) {
+                     &[
+                         248, 242, 205, 179, 129, 4, 137, 69, 56, 252, 61, 87, 107, 169, 55, 0,
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -147,12 +147,15 @@
+             let c = &mut self.bias[16 * group + bin];
+             let original = c.predict(q, 1);
+-            let key = if cfg!(run_middle) || cfg!(run_guard) {
+-                usize::from(self.runs)
+-            } else if cfg!(front_key) {
+-                f
+-            } else if cfg!(miss_key) {
+-                usize::from(self.misses[group])
++            let runs = usize::from(self.runs);
++            let key = if cfg!(short_key) {
++                runs & 15
++            } else if cfg!(rotate_key) {
++                (runs & 15) | ((j & 15) << 4)
++            } else if cfg!(pair_key) {
++                (runs & 15) | ((usize::from(original) >> 8) << 4)
++            } else if cfg!(triple_key) {
++                (runs & 63) | ((usize::from(original) >> 10) << 6)
+             } else {
+-                j
++                runs
+             };
+             let r = &mut self.residual[group * 256 + key];
