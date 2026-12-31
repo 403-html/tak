@@ -1,8 +1,8 @@
-// DB96 and AUTO11 snapshot. Each measurement holds complete bytes, encode and decode
+// DM02 and AUTO11 snapshot. Each measurement holds complete bytes, encode and decode
 // MB/s, then peak encode and decode RSS in KiB. Null means unmeasured.
 const rows = [
   ["ZPAQ max6", [142252605,.296,.267,15713704,14737360], [714518,.049,.051,11053592,11054020], "M2g"],
-  ["TAK", [161071045,0.787,1.435,938084,827820], [660063,0.203,0.208,217660,216764]],
+  ["TAK", [161029545,0.668,1.197,938060,827820], [660063,0.203,0.208,217660,216764]],
   ["Kanzi TPAQX", [161713452,1.909,1.874,3375976,3016728], [731722,.078,.085,1205196,1203772], "M2f"],
   ["libbsc", [164205798,7.518,15.783,4666372,4614032], [805814,10.010,10.289,11904,11904], "M2e"],
   ["ZPAQ method 5", [168590741,.293,.289,1022136,944152], [718255,.326,.336,92972,92868], "M2d"],
@@ -29,7 +29,7 @@ function render(){
   const ranked = data.filter(r=>value(r[dataset])!=null)
     .sort((a,b)=>(value(a[dataset])-value(b[dataset]))*([1,-1,-1,1][metric]));
   const [bytes,enc,dec,,ram] = tak[dataset];
-  tak[0] = dataset===1 ? "TAK DB96" : "TAK AUTO11";
+  tak[0] = dataset===1 ? "TAK DM02" : "TAK AUTO11";
   $("#input").textContent = dataset===1 ? "1 GB · 1 file" : "3.25 MB · 18 files";
   $(".metrics").innerHTML = [
     ["TAK size",size(bytes)],["Encode speed",speed(enc)+" MB/s"],
@@ -42,7 +42,7 @@ function render(){
     "Original megabytes encoded per second. Hosts and memory limits vary.",
     "Original megabytes decoded per second. External byte comparison is outside TAK timing.",
     "Highest peak process memory during encoding or decoding. Temporary storage excluded."
-  ][metric]+(dataset===1?" DB96 rates use end-to-end timings.":"")+(missing?" "+missing+" compressors lack this measurement.":"");
+  ][metric]+(dataset===1?" DM02 rates use end-to-end timings.":"")+(missing?" "+missing+" compressors lack this measurement.":"");
   const bars=$("#bars"), grid=$("#grid");
   if ($("#plot") && window.Plotly) Plotly.purge($("#plot"));
   bars.innerHTML="";
@@ -109,7 +109,7 @@ $("#steps").innerHTML=rows.filter(r=>r[3]).sort((a,b)=>a[3].localeCompare(b[3]))
   "<p><b>"+r[3]+"</b>"+r[0]+"<span>"+(!r[1]?"Unmeasured":r[1][0]>tak[1][0]&&r[2][0]>tak[2][0]?"Reached":"Pending")+"</span></p>").join("");
 $("#links").innerHTML=Object.entries({
   "Calgary TAK":"research/experiments/2026-12-17-lags.md",
-  "enwik9 TAK":"research/experiments/2026-12-31-support.md",
+  "enwik9 TAK":"research/experiments/2026-12-31-structure.md",
   "ZPAQ max6":"benchmarks/reports/2026-12-14-max6.md",
   "Competitor runs":"benchmarks/reports/2026-12-03-general-purpose-checkpoints.md",
   "xz settings":"research/experiments/2026-12-01-enwik9-xz-references.md",
@@ -203,6 +203,7 @@ const records = [
   ["0391-full-threebank", "Larger three-run history", 161153560, null],
   ["0394-full-calibration", "Copy probability calibration", 161152018, null],
   ["0398-full-bins", "Decision probability bins", 161071045, null],
+  ["0403-full-runs", "Run history calibration", 161029545, null],
 ];
 let expanded=false;
 const palette=$("#palette");
