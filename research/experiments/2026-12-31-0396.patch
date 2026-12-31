@@ -1,0 +1,78 @@
+--- a/benchmarks/runners/block_run_model.rs
++++ b/benchmarks/runners/block_run_model.rs
+@@ -1951,7 +1951,22 @@
+             }),
+             (Profile::RankSwitch, {
+-                &[
+-                    248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
+-                ][..]
++                if cfg!(rotate) {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
++                    ][..]
++                } else if cfg!(bygroup) {
++                    &[
++                        248, 242, 205, 179, 129, 17, 215, 179, 169, 143, 235, 254, 213, 182, 23,
++                        160,
++                    ][..]
++                } else if cfg!(bins) {
++                    &[
++                        248, 242, 205, 179, 129, 4, 137, 69, 56, 252, 61, 87, 107, 169, 55, 0,
++                    ][..]
++                } else {
++                    &[
++                        248, 242, 205, 179, 129, 5, 46, 25, 10, 28, 67, 159, 118, 225, 32, 160,
++                    ][..]
++                }
+             }),
+         ] {
+--- a/benchmarks/runners/run_mix/rank_mass/switch.rs
++++ b/benchmarks/runners/run_mix/rank_mass/switch.rs
+@@ -14,4 +14,6 @@
+     pub(super) copy_bit: Option<bool>,
+     cells: [Cell; 2],
++    bias: Vec<Cell>,
++    cursor: [usize; 32],
+     hot: u64,
+     #[cfg(decision_cost)]
+@@ -45,4 +47,6 @@
+             copy_bit: None,
+             cells: [Cell::default(); 2],
++            bias: vec![Cell::default(); 512],
++            cursor: [0; 32],
+             hot: 64,
+             #[cfg(decision_cost)]
+@@ -114,4 +118,19 @@
+         let emission = self.copy_bit.map(|v| if v { 16u16 } else { 4080 });
+         let coded = emission.map_or(p, |a| mix(self.hot, a, p));
++        let j = self.cursor[group];
++        self.cursor[group] = (j + 1) & 15;
++        let mut correct = |q: u16| {
++            let bin = if cfg!(bins) {
++                usize::from(q) >> 8
++            } else if cfg!(rotate) {
++                j
++            } else {
++                0
++            };
++            let c = &mut self.bias[16 * group + bin];
++            let bit = raw.bit(&mut { c.predict(q, 1) }, expected);
++            c.update(q, !bit, 1);
++            bit
++        };
+         let bit = match self.copy_bit {
+             Some(v) if site[0] < 512 && base[53] != 0 => {
+@@ -121,10 +140,10 @@
+                 let q = if v { 4096 - coded } else { coded };
+                 let adjusted = cell.predict(q, sign);
+-                let mut zero = if v { 4096 - adjusted } else { adjusted };
+-                let bit = raw.bit(&mut zero, expected);
++                let zero = if v { 4096 - adjusted } else { adjusted };
++                let bit = correct(zero);
+                 cell.update(q, bit == v, sign);
+                 bit
+             }
+-            _ => raw.bit(&mut { coded }, expected),
++            _ => correct(coded),
+         };
+         if let Some(a) = emission {
