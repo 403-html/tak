@@ -73,8 +73,16 @@ impl<const W: usize> Page<W> {
         };
         let mut count =
             self.before[digit as usize] + (hits(word) & ((1u64 << shift) - 1)).count_ones();
-        for &v in &self.words[..i / 32] {
-            count += hits(v).count_ones();
+        if W == 16 && cfg!(fixed_dense) {
+            // RFC 0423. Word 15 can never precede the target word.
+            // A fixed reduction lets the compiler vectorize the counts.
+            for j in 0..15 {
+                count += hits(self.words[j]).count_ones() * u32::from(j < i / 32);
+            }
+        } else {
+            for &v in &self.words[..i / 32] {
+                count += hits(v).count_ones();
+            }
         }
         (digit as usize, count as usize)
     }
@@ -335,6 +343,10 @@ mod tests {
         for i in 0..512 {
             let digit = (i ^ (i >> 5)) & 3;
             page.words[i / 32] |= (digit as u64) << (2 * (i % 32));
+        }
+        // Populate later words too, so counting past the target is observable.
+        for i in 0..512 {
+            let digit = (i ^ (i >> 5)) & 3;
             assert_eq!(page.lookup(i), (digit, counts[digit] as usize));
             counts[digit] += 1;
         }

@@ -1,0 +1,34 @@
+--- a/benchmarks/runners/run_mix/rank_mass.rs
++++ b/benchmarks/runners/run_mix/rank_mass.rs
+@@ -6,7 +6,7 @@
+ const WINDOWS: [usize; 8] = [4, 16, 64, 256, 1024, 4096, 16384, 65536];
+ const MASK: usize = 65535;
+ const N: usize = if cfg!(three) { 12 } else { 16 };
+-const WIDTH: usize = 56;
++const WIDTH: usize = 57;
+ #[derive(Clone, Copy, Default)]
+ #[cfg_attr(aligned, repr(align(8)))]
+ struct Entry {
+@@ -482,6 +482,22 @@
+             (self.lo + self.hi) / 2
+         };
+         let left = if rank { self.left(mid) } else { [0; 20] };
++        if rank && tag >= 256 && self.hi - self.lo == 4 {
++            let outer = |r: usize| {
++                let s = usize::from(self.order[r]);
++                if cfg!(gap) {
++                    -age(s, 0)
++                } else {
++                    let count = if cfg!(pair) {
++                        self.pairs[256 * usize::from(self.order[0]) + s][2]
++                    } else {
++                        self.freq[s][3]
++                    };
++                    (1 + count).ilog2() as i32
++                }
++            };
++            x[56] = 128 * (outer(self.lo) - outer(self.hi - 1));
++        }
+         if rank {
+             for i in 0..20 {
+                 let odds = (4096 * u64::from(left[i]) + 2048) / (u64::from(self.remaining[i]) + 1);
