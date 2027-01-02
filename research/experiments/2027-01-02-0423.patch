@@ -1,0 +1,29 @@
+--- a/benchmarks/runners/global_rank.rs
++++ b/benchmarks/runners/global_rank.rs
+@@ -73,8 +73,24 @@
+         };
+         let mut count =
+             self.before[digit as usize] + (hits(word) & ((1u64 << shift) - 1)).count_ones();
+-        for &v in &self.words[..i / 32] {
+-            count += hits(v).count_ones();
++        if W == 16 && cfg!(full) {
++            for j in 0..15 {
++                count += hits(self.words[j]).count_ones() * u32::from(j < i / 32);
++            }
++        } else if W == 16 && cfg!(half) {
++            let start = (i / 32) & 8;
++            if start != 0 {
++                for j in 0..8 {
++                    count += hits(self.words[j]).count_ones();
++                }
++            }
++            for j in 0..7 {
++                count += hits(self.words[start + j]).count_ones() * u32::from(start + j < i / 32);
++            }
++        } else {
++            for &v in &self.words[..i / 32] {
++                count += hits(v).count_ones();
++            }
+         }
+         (digit as usize, count as usize)
+     }
